@@ -70,7 +70,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Welcome to Notest',
+              'Holmium Notes',
               style: TextStyle(fontSize: 24),
             ),
             const SizedBox(height: 16),
@@ -100,7 +100,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
                 ),
               ],
             ),
-            // 👇 This takes up the remaining space and becomes scrollable
+            //This takes up the remaining space and becomes scrollable
             Expanded(
               child: ListView.builder(
                 itemCount: notes.length,

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:holmium_notes/note_making.dart';
 
 void main() {
   runApp(const HolmiumNotes());
 }
 
 class Note {
-  Note({required this.title});
+  Note({required this.id, required this.title});
 
+  final String id;
   String title;
 }
 
@@ -31,13 +33,31 @@ class HolmiumHome extends StatefulWidget {
 
 class _HolmiumHomeState extends State<HolmiumHome> {
   // This list can now change while the app is running
-  final List<Note> notes = [
-    Note(title: 'Physics - pain'),
-    Note(title: 'Maths - Trig pain'),
-    Note(title: 'English - Essay pain'),
-  ];
+  final List<Note> notes = [];
   // Controls the text in the "new note title" input box.
   final TextEditingController _noteTitleController = TextEditingController();
+
+  final NoteStorage _storage = NoteStorage();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotes();
+  }
+
+  Future<void> _loadNotes() async {
+    final allMeta = await _storage.listAllMetadata();
+
+    setState(() {
+      notes.clear();
+      for (final m in allMeta) {
+        notes.add(Note(
+          id: m['id'] as String,
+          title: m['title'] as String,
+        ));
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -45,18 +65,24 @@ class _HolmiumHomeState extends State<HolmiumHome> {
     super.dispose();
   }
 
-  void _addNoteFromInput() {
+  Future<void> _addNoteFromInput() async {
     final rawText = _noteTitleController.text.trim();
-    if (rawText.isEmpty) {
-      // Do nothing if the input is blank
-      return;
-    }
+    if (rawText.isEmpty) return;
+
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+
+    await _storage.createNote(
+      id: id,
+      title: rawText,
+      type: 'text',
+    );
 
     setState(() {
-      notes.add(Note(title: rawText));
+      notes.add(Note(id: id, title: rawText));
       _noteTitleController.clear();
     });
   }
+
 
   @override
   Widget build(BuildContext context) {

@@ -92,4 +92,36 @@ Future<List<Map<String, dynamic>>> listAllMetadata() async {
 
   return result;
 }
+  Future<void> renameNote({
+    required String id,
+    required String newTitle,
+  }) async {
+    final noteDir = await getNoteDir(id);
+    final metadataFile = File('${noteDir.path}/metadata.json');
+
+    if (!await metadataFile.exists()) {
+      throw Exception('metadata.json not found for note $id');
+    }
+
+    final text = await metadataFile.readAsString();
+    final data = jsonDecode(text) as Map<String, dynamic>;
+
+    data['title'] = newTitle;
+    data['modifiedAt'] = DateTime.now().toIso8601String();
+
+    await metadataFile.writeAsString(jsonEncode(data));
+  }
+
+  Future<void> deleteNote(String id) async {
+    final noteDir = await getNoteDir(id);
+
+    // getNoteDir creates the folder if missing, which is annoying for delete.
+    // So: check existence via a direct Directory path from root.
+    final root = await getNotesRootDir();
+    final realDir = Directory('${root.path}/$id');
+
+    if (await realDir.exists()) {
+      await realDir.delete(recursive: true);
+    }
+  }
 }

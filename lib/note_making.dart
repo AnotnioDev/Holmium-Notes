@@ -113,8 +113,6 @@ Future<List<Map<String, dynamic>>> listAllMetadata() async {
   }
 
   Future<void> deleteNote(String id) async {
-    final noteDir = await getNoteDir(id);
-
     // getNoteDir creates the folder if missing, which is annoying for delete.
     // So: check existence via a direct Directory path from root.
     final root = await getNotesRootDir();

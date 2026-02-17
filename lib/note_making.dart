@@ -1,20 +1,16 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
-import 'dart:convert';
-
 
 class NoteStorage {
-  /// Returns the app's documents directory (a safe place to store files).
   Future<Directory> _getAppDocsDir() async {
     return await getApplicationDocumentsDirectory();
   }
 
-  /// Returns the folder where all notes live: docs/notes
   Future<Directory> getNotesRootDir() async {
     final docsDir = await _getAppDocsDir();
     final notesRoot = Directory('${docsDir.path}/notes');
 
-    // If the folder doesn't exist yet, create it.
     if (!await notesRoot.exists()) {
       await notesRoot.create(recursive: true);
     }
@@ -22,86 +18,78 @@ class NoteStorage {
     return notesRoot;
   }
 
-  /// Returns a folder for a specific note: docs/notes/noteId
-  Future<Directory> getNoteDir(String noteId) async {
+  Future<Directory> getNoteDir(String id) async {
     final root = await getNotesRootDir();
-    final noteDir = Directory('${root.path}/$noteId');
+    final dir = Directory('${root.path}/$id');
 
-    if (!await noteDir.exists()) {
-      await noteDir.create(recursive: true);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
     }
 
-    return noteDir;
+    return dir;
   }
+
   Future<void> createNote({
-  required String id,
-  required String title,
-  required String type,
-}) async {
-  //Get the folder for this note
-  final noteDir = await getNoteDir(id);
+    required String id,
+    required String title,
+    required String type,     // 'note' or 'folder'
+    String? parentId,         // null = Home
+  }) async {
+    final noteDir = await getNoteDir(id);
 
-  //Create metadata map
-  final metadata = {
-    'id': id,
-    'title': title,
-    'createdAt': DateTime.now().toIso8601String(),
-    'modifiedAt': DateTime.now().toIso8601String(),
-    'type': type,
-  };
+    final now = DateTime.now().toIso8601String();
 
-  //Convert to JSON string
-  final metadataJson = jsonEncode(metadata);
+    final metadata = <String, dynamic>{
+      'id': id,
+      'title': title,
+      'type': type,
+      'parentId': parentId,
+      'createdAt': now,
+      'modifiedAt': now,
+    };
 
-  //Create metadata.json file
-  final metadataFile = File('${noteDir.path}/metadata.json');
-  await metadataFile.writeAsString(metadataJson);
+    final metadataFile = File('${noteDir.path}/metadata.json');
+    await metadataFile.writeAsString(jsonEncode(metadata));
 
-  //Create empty content.json
-  final contentFile = File('${noteDir.path}/content.json');
-  await contentFile.writeAsString(jsonEncode({
-    'blocks': []
-  }));
+    // Content only matters for notes, but we can still create it for folders too (empty).
+    final contentFile = File('${noteDir.path}/content.json');
+    if (!await contentFile.exists()) {
+      await contentFile.writeAsString(jsonEncode({'blocks': []}));
+    }
 
-  //Create assets folder
-  final assetsDir = Directory('${noteDir.path}/assets');
-  if (!await assetsDir.exists()) {
-    await assetsDir.create();
-  }
-}
-Future<List<Map<String, dynamic>>> listAllMetadata() async {
-  final root = await getNotesRootDir();
-
-  if (!await root.exists()) {
-    return [];
+    final assetsDir = Directory('${noteDir.path}/assets');
+    if (!await assetsDir.exists()) {
+      await assetsDir.create();
+    }
   }
 
-  final List<Map<String, dynamic>> result = [];
+  Future<List<Map<String, dynamic>>> listAllMetadata() async {
+    final root = await getNotesRootDir();
+    final result = <Map<String, dynamic>>[];
 
-  final entries = root.listSync(); // folders/files inside /notes
-  for (final entry in entries) {
-    if (entry is Directory) {
-      final metadataFile = File('${entry.path}/metadata.json');
-      if (await metadataFile.exists()) {
-        final text = await metadataFile.readAsString();
-        final data = jsonDecode(text) as Map<String, dynamic>;
-        result.add(data);
+    final entries = root.listSync();
+    for (final entry in entries) {
+      if (entry is Directory) {
+        final metadataFile = File('${entry.path}/metadata.json');
+        if (await metadataFile.exists()) {
+          final text = await metadataFile.readAsString();
+          final data = jsonDecode(text) as Map<String, dynamic>;
+          result.add(data);
+        }
       }
     }
+
+    return result;
   }
 
-  return result;
-}
   Future<void> renameNote({
     required String id,
     required String newTitle,
   }) async {
-    final noteDir = await getNoteDir(id);
-    final metadataFile = File('${noteDir.path}/metadata.json');
+    final dir = await getNoteDir(id);
+    final metadataFile = File('${dir.path}/metadata.json');
 
-    if (!await metadataFile.exists()) {
-      throw Exception('metadata.json not found for note $id');
-    }
+    if (!await metadataFile.exists()) return;
 
     final text = await metadataFile.readAsString();
     final data = jsonDecode(text) as Map<String, dynamic>;
@@ -113,13 +101,9 @@ Future<List<Map<String, dynamic>>> listAllMetadata() async {
   }
 
   Future<void> deleteNote(String id) async {
-    // getNoteDir creates the folder if missing, which is annoying for delete.
-    // So: check existence via a direct Directory path from root.
-    final root = await getNotesRootDir();
-    final realDir = Directory('${root.path}/$id');
-
-    if (await realDir.exists()) {
-      await realDir.delete(recursive: true);
+    final dir = await getNoteDir(id);
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
     }
   }
 }

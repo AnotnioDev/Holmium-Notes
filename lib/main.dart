@@ -6,14 +6,23 @@ void main() {
 }
 
 class Note {
-  Note({required this.id, required this.title});
+  Note({
+    required this.id,
+    required this.title,
+    required this.type, // 'note' or 'folder'
+    this.parentId,      // null = Home
+  });
 
   final String id;
   String title;
+  final String type;
+  final String? parentId;
+
+  bool get isFolder => type == 'folder';
 }
 
 class HolmiumNotes extends StatelessWidget {
-  const HolmiumNotes({super.key});  
+  const HolmiumNotes({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -26,20 +35,19 @@ class HolmiumNotes extends StatelessWidget {
 
 class HolmiumHome extends StatefulWidget {
   const HolmiumHome({super.key});
-  // This widget is the root of your application.
+
   @override
   State<HolmiumHome> createState() => _HolmiumHomeState();
 }
 
 class _HolmiumHomeState extends State<HolmiumHome> {
-  // This list can now change while the app is running
   final List<Note> notes = [];
-  // Controls the text in the "new note title" input box.
-  final TextEditingController _noteTitleController = TextEditingController();
-
   final NoteStorage _storage = NoteStorage();
 
   bool _fabExpanded = false;
+
+  /// null means "Home"
+  String? _currentFolderId;
 
   @override
   void initState() {
@@ -47,19 +55,131 @@ class _HolmiumHomeState extends State<HolmiumHome> {
     _loadNotes();
   }
 
+  // ----------------------------
+  // Loading + helpers
+  // ----------------------------
+
   Future<void> _loadNotes() async {
     final allMeta = await _storage.listAllMetadata();
 
     setState(() {
       notes.clear();
       for (final m in allMeta) {
-        notes.add(Note(
-          id: m['id'] as String,
-          title: m['title'] as String,
-        ));
+        notes.add(
+          Note(
+            id: m['id'] as String,
+            title: (m['title'] as String?) ?? 'Untitled',
+            type: (m['type'] as String?) ?? 'note',
+            parentId: m['parentId'] as String?, // can be null
+          ),
+        );
       }
     });
   }
+
+  List<Note> get _visibleItems {
+    return notes.where((n) => n.parentId == _currentFolderId).toList();
+  }
+
+  Note? _findById(String id) {
+    for (final n in notes) {
+      if (n.id == id) return n;
+    }
+    return null;
+  }
+
+  /// Builds "Home / Folder1 / Folder2"
+  String _currentPathString({int maxChars = 35}) {
+    if (_currentFolderId == null) return 'Home';
+
+    final parts = <String>[];
+    String? cursor = _currentFolderId;
+
+    while (cursor != null) {
+      final node = _findById(cursor);
+      if (node == null) break;
+      parts.add(node.title);
+      cursor = node.parentId;
+    }
+
+    final path = 'Home / ${parts.reversed.join(" / ")}';
+    if (path.length <= maxChars) return path;
+
+    // Trim path if too long
+    return '... / ${parts.isNotEmpty ? parts.last : "Folder"}';
+  }
+
+  void _goBack() {
+    if (_currentFolderId == null) return;
+
+    final folder = _findById(_currentFolderId!);
+    setState(() {
+      _currentFolderId = folder?.parentId; // moves up one level
+    });
+  }
+
+  String _generateUniqueTitle(String baseTitle) {
+    final existingTitles = _visibleItems.map((n) => n.title).toSet();
+
+    if (!existingTitles.contains(baseTitle)) return baseTitle;
+
+    int counter = 2;
+    while (existingTitles.contains("$baseTitle $counter")) {
+      counter++;
+    }
+    return "$baseTitle $counter";
+  }
+
+  // ----------------------------
+  // Context menu actions
+  // ----------------------------
+
+  Future<void> _deleteNote(Note note) async {
+    await _storage.deleteNote(note.id);
+    await _loadNotes();
+  }
+
+  Future<void> _promptRename(Note note) async {
+    final controller = TextEditingController(text: note.title);
+
+    final newTitle = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(note.isFolder ? 'Rename folder' : 'Rename note'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'New title'),
+          onSubmitted: (_) => Navigator.of(context).pop(controller.text.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+
+    if (newTitle == null) return;
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    if (trimmed == note.title) return;
+
+    // Keep it unique within the current folder view
+    final unique = _generateUniqueTitle(trimmed);
+
+    await _storage.renameNote(
+      id: note.id,
+      newTitle: unique,
+    );
+    await _loadNotes();
+  }
+
   void _showContextMenu(Note note) {
     showModalBottomSheet(
       context: context,
@@ -73,6 +193,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
                 title: const Text("Move"),
                 onTap: () {
                   Navigator.pop(context);
+                  // TODO: move UI later
                 },
               ),
               ListTile(
@@ -96,6 +217,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
                 title: const Text("Export"),
                 onTap: () {
                   Navigator.pop(context);
+                  // TODO: export later
                 },
               ),
             ],
@@ -104,24 +226,27 @@ class _HolmiumHomeState extends State<HolmiumHome> {
       },
     );
   }
-  Future<void> _showCreateTextNoteDialog() async {
+
+  // ----------------------------
+  // Create dialogs
+  // ----------------------------
+
+  Future<void> _showCreateItemDialog({required String type}) async {
     final controller = TextEditingController();
 
-    final title = await showDialog<String>(
+    final inputTitle = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('New note'),
+        title: Text(type == 'folder' ? 'New folder' : 'New note'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Title',
-          ),
+          decoration: const InputDecoration(hintText: 'Title (optional)'),
           onSubmitted: (_) => Navigator.of(context).pop(controller.text.trim()),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(null),
+            onPressed: () => Navigator.of(context).pop(null), // Cancel -> no create
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -132,204 +257,145 @@ class _HolmiumHomeState extends State<HolmiumHome> {
       ),
     );
 
-    String finalTitle;
+    // Cancel means do nothing.
+    if (inputTitle == null) return;
 
-    if (title == null || title.trim().isEmpty) {
-      finalTitle = "Untitled";
-    } else {
-      finalTitle = title.trim();
-    }
+    final baseTitle = inputTitle.trim().isEmpty
+        ? (type == 'folder' ? 'New Folder' : 'Untitled')
+        : inputTitle.trim();
 
-    String generateUniqueTitle(String baseTitle) {
-      final existingTitles = notes.map((n) => n.title).toSet();
-
-      if (!existingTitles.contains(baseTitle)) {
-        return baseTitle;
-      }
-
-      int counter = 2;
-      while (existingTitles.contains("$baseTitle $counter")) {
-        counter++;
-      }
-
-      return "$baseTitle $counter";
-    }
-    String uniqueTitle = generateUniqueTitle(finalTitle);
+    final uniqueTitle = _generateUniqueTitle(baseTitle);
 
     final id = DateTime.now().millisecondsSinceEpoch.toString();
 
     await _storage.createNote(
       id: id,
       title: uniqueTitle,
-      type: 'text',
+      type: type,
+      parentId: _currentFolderId,
     );
+
     await _loadNotes();
   }
 
+  // ----------------------------
+  // Tile UI
+  // ----------------------------
 
-  Future<void> _deleteNote(Note note) async {
-    await _storage.deleteNote(note.id);
-    await _loadNotes(); // disk is truth
-  }
+  Widget _buildNoteTile(Note note) {
+    final icon = note.isFolder ? Icons.folder : Icons.description;
 
-  Future<void> _promptRename(Note note) async {
-    final controller = TextEditingController(text: note.title);
-
-    final newTitle = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename note'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'New title',
-          ),
-          onSubmitted: (_) => Navigator.of(context).pop(controller.text.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(null),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Rename'),
-          ),
-        ],
-      ),
-    );
-
-    if (newTitle == null) return;            // user cancelled
-    if (newTitle.trim().isEmpty) return;     // ignore empty rename
-    if (newTitle == note.title) return;      // nothing changed
-
-    await _storage.renameNote(
-      id: note.id,
-      newTitle: newTitle,
-    );
-    await _loadNotes();
-  }
-Widget _buildNoteTile(Note note) {
-  return Material(
-    color: Colors.blueGrey.shade100,
-    borderRadius: BorderRadius.circular(16),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
+    return Material(
+      color: Colors.blueGrey.shade100,
       borderRadius: BorderRadius.circular(16),
-      onTap: () {
-        print("Open ${note.title}"); // Ignore for now
-      },
-      onLongPress: () {
-        _showContextMenu(note);
-      },
-      child: Column(
-        children: [
-          Expanded(
-            child: Stack(
-              children: [
-                const Center(
-                  child: Icon(
-                    Icons.description,
-                    size: 50,
-                  ),
-                ),
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: IconButton(
-                    icon: const Icon(Icons.more_vert),
-                    onPressed: () => _showContextMenu(note),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(8),
-            alignment: Alignment.center,
-            child: Text(
-              note.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-
-
-
-  @override
-  void dispose() {
-    _noteTitleController.dispose();
-    super.dispose();
-  }
-
-
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Holmium Notes'),
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          if (note.isFolder) {
+            setState(() {
+              _currentFolderId = note.id;
+            });
+          } else {
+            // TODO: open note editor screen later
+            debugPrint("Open note ${note.title}");
+          }
+        },
+        onLongPress: () => _showContextMenu(note),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Holmium Notes',
-              style: TextStyle(fontSize: 24),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Recent notes:',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            //This takes up the remaining space and becomes scrollable
             Expanded(
-              child: GridView.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 5, // number of tiles per row
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  childAspectRatio: 0.8,
-                ),
-                itemCount: notes.length,
-                itemBuilder: (context, index) {
-                  final note = notes[index];
-                  return _buildNoteTile(note);
-                },
+              child: Stack(
+                children: [
+                  Center(
+                    child: Icon(icon, size: 50),
+                  ),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: IconButton(
+                      icon: const Icon(Icons.more_vert),
+                      onPressed: () => _showContextMenu(note),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(8),
+              alignment: Alignment.center,
+              child: Text(
+                note.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  // ----------------------------
+  // Build
+  // ----------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _visibleItems;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_currentPathString()),
+        leading: _currentFolderId == null
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: _goBack,
+              ),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: GridView.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 5,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
+            childAspectRatio: 0.8,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, index) {
+            final note = items[index];
+            return _buildNoteTile(note);
+          },
+        ),
+      ),
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_fabExpanded)
+          if (_fabExpanded) ...[
             FloatingActionButton(
-              heroTag: "textNote",
+              heroTag: "createFolder",
               onPressed: () async {
                 setState(() => _fabExpanded = false);
-                await _showCreateTextNoteDialog();
+                await _showCreateItemDialog(type: 'folder');
+              },
+              child: const Icon(Icons.folder),
+            ),
+            const SizedBox(height: 8),
+            FloatingActionButton(
+              heroTag: "createNote",
+              onPressed: () async {
+                setState(() => _fabExpanded = false);
+                await _showCreateItemDialog(type: 'note');
               },
               child: const Icon(Icons.description),
             ),
-
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           FloatingActionButton(
             heroTag: "mainFab",
-            onPressed: () {
-              setState(() => _fabExpanded = !_fabExpanded);
-            },
+            onPressed: () => setState(() => _fabExpanded = !_fabExpanded),
             child: Icon(_fabExpanded ? Icons.close : Icons.add),
           ),
         ],
@@ -337,4 +403,3 @@ Widget _buildNoteTile(Note note) {
     );
   }
 }
-

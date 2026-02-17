@@ -218,7 +218,7 @@ Widget _buildNoteTile(Note note) {
     child: InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () {
-        print("Open ${note.title}");
+        print("Open ${note.title}"); // Ignore for now
       },
       onLongPress: () {
         _showContextMenu(note);

@@ -9,8 +9,9 @@ class Note {
   Note({
     required this.id,
     required this.title,
-    required this.type, // 'note' or 'folder'
-    this.parentId,      // null = Home
+    required this.type,
+    this.parentId,
+    this.colorValue,
   });
 
   final String id;
@@ -18,8 +19,11 @@ class Note {
   final String type;
   final String? parentId;
 
+  final int? colorValue; // ARGB int, nullable = default
+
   bool get isFolder => type == 'folder';
 }
+
 
 class HolmiumNotes extends StatelessWidget {
   const HolmiumNotes({super.key});
@@ -28,6 +32,15 @@ class HolmiumNotes extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Holmium Notes',
+      themeMode: ThemeMode.dark, // force dark for now
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: Brightness.light),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: Brightness.dark),
+      ),
       home: const HolmiumHome(),
     );
   }
@@ -75,6 +88,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
             title: (m['title'] as String?) ?? 'Untitled',
             type: (m['type'] as String?) ?? 'note',
             parentId: m['parentId'] as String?, // can be null
+            colorValue: m['color'] as int?,
           ),
         );
       }
@@ -187,6 +201,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   // ----------------------------
   // Context menu actions
   // ----------------------------
+
 
   Future<void> _deleteNote(Note note) async {
     await _storage.deleteNote(note.id);
@@ -323,6 +338,56 @@ Future<void> _promptMove(Note item) async {
     });
 }
 
+Future<void> _promptColor(Note note) async {
+  final colors = <String, Color>{
+    'Default': Colors.transparent, // we'll treat as null
+    'Grey': Colors.blueGrey,
+    'Blue': const Color.fromARGB(255, 73, 124, 165),
+    'Green': const Color.fromARGB(255, 74, 134, 76),
+    'Orange': const Color.fromARGB(255, 227, 142, 14),
+    'Pink': const Color.fromARGB(255, 216, 43, 101),
+    'Purple': const Color.fromARGB(255, 149, 44, 167),
+    'Red': const Color.fromARGB(255, 179, 54, 45),
+  };
+
+  final chosen = await showDialog<Color>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('Tile color'),
+      children: colors.entries.map((e) {
+        final isDefault = e.key == 'Default';
+        return SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, e.value),
+          child: Row(
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: isDefault ? Theme.of(context).colorScheme.surface : e.value,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Theme.of(context).dividerColor),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(e.key),
+            ],
+          ),
+        );
+      }).toList(),
+    ),
+  );
+
+  if (!mounted) return;
+  if (chosen == null) return;
+
+  // Default = remove stored color
+  final int? newColorValue = (chosen == Colors.transparent) ? null : chosen.value;
+
+  await _storage.setColor(id: note.id, colorValue: newColorValue);
+  await _loadNotes();
+}
+
   Future<void> _promptRename(Note note) async {
     final controller = TextEditingController(text: note.title);
 
@@ -404,6 +469,15 @@ Future<void> _promptMove(Note item) async {
                   // TODO: export later
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.palette),
+                title: const Text("Color"),
+                onTap: () {
+                  Navigator.pop(context);
+                  _promptColor(note);
+                },
+              ),
+
             ],
           ),
         );
@@ -469,10 +543,17 @@ Future<void> _promptMove(Note item) async {
 Widget _buildNoteTile(Note note) {
   final icon = note.isFolder ? Icons.folder : Icons.description;
   final isSelected = _editMode && _isSelected(note);
+  final Color defaultTile = Theme.of(context).colorScheme.surface;
+  final Color selectedTile = Theme.of(context).colorScheme.surfaceContainerHighest;
+
+  final Color tileColor = Color(note.colorValue ?? defaultTile.value);
+
+  final Color bg = isSelected ? selectedTile : tileColor;
 
   // 1) Base tile UI (NO draggable, NO droptarget)
   final baseTile = Material(
-    color: isSelected ? Colors.blueGrey.shade200 : Colors.blueGrey.shade100,
+    
+    color: bg,
     borderRadius: BorderRadius.circular(16),
     clipBehavior: Clip.antiAlias,
     child: InkWell(

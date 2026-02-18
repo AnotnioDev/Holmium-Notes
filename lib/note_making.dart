@@ -97,6 +97,26 @@ class NoteStorage {
 
   await metadataFile.writeAsString(jsonEncode(data));
 }
+  Future<void> setColor({
+    required String id,
+    required int? colorValue, // null = default
+  }) async {
+    final dir = await getNoteDir(id);
+    final metadataFile = File('${dir.path}/metadata.json');
+    if (!await metadataFile.exists()) return;
+
+    final text = await metadataFile.readAsString();
+    final data = jsonDecode(text) as Map<String, dynamic>;
+
+    if (colorValue == null) {
+      data.remove('color');
+    } else {
+      data['color'] = colorValue;
+    }
+
+    data['modifiedAt'] = DateTime.now().toIso8601String();
+    await metadataFile.writeAsString(jsonEncode(data));
+  }
 
 
   Future<void> renameNote({

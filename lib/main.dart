@@ -149,13 +149,28 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   }
 
   void _goBack() {
+    // If editing, back exits edit mode first.
+    if (_editMode) {
+      final folder = _findById(_currentFolderId!);
+      setState(() {
+        _currentFolderId = folder?.parentId;
+        _editMode = false;
+        _selectedIds.clear();
+        _fabExpanded = false;
+      });
+      return;
+    }
+
+    // Otherwise, navigate up a folder.
     if (_currentFolderId == null) return;
 
     final folder = _findById(_currentFolderId!);
     setState(() {
-      _currentFolderId = folder?.parentId; // moves up one level
+      _currentFolderId = folder?.parentId;
+      _fabExpanded = false;
     });
   }
+
 
   String _generateUniqueTitle(String baseTitle) {
     final existingTitles = _visibleItems.map((n) => n.title).toSet();
@@ -517,7 +532,7 @@ Widget _buildNoteTile(Note note) {
                   shape: BoxShape.circle,
                   color: Colors.black.withAlpha(160), // replaces withOpacity
                 ),
-                child: const Icon(Icons.check, color: Colors.white, size: 18),
+                child: const Icon(Icons.check, color: Color.fromARGB(255, 255, 255, 255), size: 18),
               ),
             ),
         ],

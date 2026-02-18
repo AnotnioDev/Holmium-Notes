@@ -229,8 +229,72 @@ Future<void> _promptMove(Note item) async {
   await _storage.moveItem(id: item.id, newParentId: newParentId);
   await _loadNotes();
 }
+  Future<String?> _pickMoveDestination() async {
+    const cancelToken = '__CANCEL__';
+
+    final folders = notes.where((n) => n.isFolder).toList();
+
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Move to...'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, ''), // Home
+            child: const Text('Home'),
+          ),
+          const Divider(),
+          ...folders.map((folder) {
+            return SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, folder.id),
+              child: Text(folder.title),
+            );
+          }),
+          const Divider(),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, cancelToken),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    if (chosen == null) return null;
+    if (chosen == cancelToken) return null;
+
+    return chosen.isEmpty ? null : chosen;
+  }
 
 
+  Future<void> _deleteSelected() async {
+    final items = _selectedItems;
+    if (items.isEmpty) return;
+
+    for (final item in items) {
+      await _storage.deleteNote(item.id);
+    }
+
+    await _loadNotes();
+    setState(() => _selectedIds.clear());
+  }
+  Future<void> _moveSelected() async {
+  final items = _selectedItems;
+  if (items.isEmpty) return;
+
+  final target = await _pickMoveDestination();
+  if (target == null) return;
+
+  for (final item in items) {
+    if (target != null &&
+        _wouldCreateCycle(item: item, targetFolderId: target)) {
+      continue;
+    }
+    await _storage.moveItem(id: item.id, newParentId: target);
+  }
+
+  await _loadNotes();
+  setState(() => _selectedIds.clear());
+}
 
   Future<void> _promptRename(Note note) async {
     final controller = TextEditingController(text: note.title);
@@ -377,9 +441,12 @@ Future<void> _promptMove(Note item) async {
 
   Widget _buildNoteTile(Note note) {
     final icon = note.isFolder ? Icons.folder : Icons.description;
+    final isSelected = _editMode && _isSelected(note);
 
     return Material(
-      color: Colors.blueGrey.shade100,
+      color: isSelected
+          ? Colors.blueGrey.shade200
+          : Colors.blueGrey.shade100,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -404,35 +471,59 @@ Future<void> _promptMove(Note item) async {
           } else {
             _showContextMenu(note);
           }
-        },  
-        child: Column(
+        },
+        child: Stack(
           children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  Center(
-                    child: Icon(icon, size: 50),
+            // Main tile content
+            Column(
+              children: [
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Center(
+                        child: Icon(icon, size: 50),
+                      ),
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: IconButton(
+                          icon: const Icon(Icons.more_vert),
+                          onPressed: () => _showContextMenu(note),
+                        ),
+                      ),
+                    ],
                   ),
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: IconButton(
-                      icon: const Icon(Icons.more_vert),
-                      onPressed: () => _showContextMenu(note),
-                    ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  alignment: Alignment.center,
+                  child: Text(
+                    note.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Container(
-              padding: const EdgeInsets.all(8),
-              alignment: Alignment.center,
-              child: Text(
-                note.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+
+            // Selection overlay
+            if (isSelected)
+              Positioned(
+                top: 8,
+                left: 8,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withOpacity(0.6),
+                  ),
+                  child: const Icon(
+                    Icons.check,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -449,14 +540,54 @@ Future<void> _promptMove(Note item) async {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_currentPathString()),
+      title: Text(
+        _editMode ? '${_selectedIds.length} selected' : _currentPathString(),
+      ),
         leading: _currentFolderId == null
             ? null
             : IconButton(
                 icon: const Icon(Icons.arrow_back),
                 onPressed: _goBack,
               ),
+              actions: [
+                IconButton(
+                  icon: Icon(_editMode ? Icons.close : Icons.edit),
+                  tooltip: _editMode ? 'Exit edit mode' : 'Edit',
+                  onPressed: _toggleEditMode,
+                ),
+              ],
       ),
+      bottomNavigationBar: _editMode
+          ? SafeArea(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _selectedIds.isEmpty ? null : () async {
+                          await _moveSelected();
+                        },
+                        icon: const Icon(Icons.drive_file_move),
+                        label: const Text('Move'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _selectedIds.isEmpty ? null : () async {
+                          await _deleteSelected();
+                        },
+                        icon: const Icon(Icons.delete),
+                        label: const Text('Delete'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
+
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: GridView.builder(

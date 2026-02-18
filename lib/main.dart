@@ -45,6 +45,10 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   final NoteStorage _storage = NoteStorage();
 
   bool _fabExpanded = false;
+  bool _editMode = false;
+  final Set<String> _selectedIds = {};
+
+
 
   /// null means "Home"
   String? _currentFolderId;
@@ -87,6 +91,41 @@ class _HolmiumHomeState extends State<HolmiumHome> {
     }
     return null;
   }
+  bool _wouldCreateCycle({required Note item, required String targetFolderId}) {
+  if (!item.isFolder) return false;
+  if (item.id == targetFolderId) return true;
+
+  String? cursor = targetFolderId;
+  while (cursor != null) {
+    if (cursor == item.id) return true;
+    final node = _findById(cursor);
+    cursor = node?.parentId;
+  }
+  return false;
+}
+
+  void _toggleEditMode() {
+    setState(() {
+      _editMode = !_editMode;
+      _selectedIds.clear();
+    });
+  }
+
+  void _toggleSelected(String id) {
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+      } else {
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  bool _isSelected(Note n) => _selectedIds.contains(n.id);
+
+  List<Note> get _selectedItems =>
+      notes.where((n) => _selectedIds.contains(n.id)).toList();
+
 
   /// Builds "Home / Folder1 / Folder2"
   String _currentPathString({int maxChars = 35}) {
@@ -138,6 +177,60 @@ class _HolmiumHomeState extends State<HolmiumHome> {
     await _storage.deleteNote(note.id);
     await _loadNotes();
   }
+
+Future<void> _promptMove(Note item) async {
+  const cancelToken = '__CANCEL__';
+
+  final folders = notes.where((n) => n.isFolder).toList();
+  folders.removeWhere((f) => f.id == item.id);
+
+  final chosen = await showDialog<String>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: Text('Move "${item.title}" to...'),
+      children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, ''), // '' means Home
+          child: const Text('Home'),
+        ),
+        const Divider(),
+        ...folders.map((folder) {
+          return SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, folder.id),
+            child: Text(folder.title),
+          );
+        }),
+        const Divider(),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, cancelToken),
+          child: const Text('Cancel'),
+        ),
+      ],
+    ),
+  );
+
+  if (!mounted) return;
+  if (chosen == null) return; // user dismissed
+  if (chosen == cancelToken) return;
+
+  final newParentId = chosen.isEmpty ? null : chosen;
+
+  if (newParentId != null &&
+    _wouldCreateCycle(item: item, targetFolderId: newParentId)) {
+  if (!mounted) return;
+
+  // quick feedback
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text("Can't move a folder into itself.")),
+  );
+  return;
+}
+
+  await _storage.moveItem(id: item.id, newParentId: newParentId);
+  await _loadNotes();
+}
+
+
 
   Future<void> _promptRename(Note note) async {
     final controller = TextEditingController(text: note.title);
@@ -193,7 +286,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
                 title: const Text("Move"),
                 onTap: () {
                   Navigator.pop(context);
-                  // TODO: move UI later
+                  _promptMove(note);
                 },
               ),
               ListTile(
@@ -292,16 +385,26 @@ class _HolmiumHomeState extends State<HolmiumHome> {
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () {
+          if (_editMode) {
+            _toggleSelected(note.id);
+            return;
+          }
+
           if (note.isFolder) {
             setState(() {
               _currentFolderId = note.id;
             });
           } else {
-            // TODO: open note editor screen later
             debugPrint("Open note ${note.title}");
           }
         },
-        onLongPress: () => _showContextMenu(note),
+        onLongPress: () {
+          if (_editMode) {
+            _toggleSelected(note.id);
+          } else {
+            _showContextMenu(note);
+          }
+        },  
         child: Column(
           children: [
             Expanded(

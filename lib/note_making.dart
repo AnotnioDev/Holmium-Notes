@@ -81,6 +81,23 @@ class NoteStorage {
 
     return result;
   }
+  Future<void> moveItem({
+  required String id,
+  required String? newParentId, // null = Home
+}) async {
+  final dir = await getNoteDir(id);
+  final metadataFile = File('${dir.path}/metadata.json');
+  if (!await metadataFile.exists()) return;
+
+  final text = await metadataFile.readAsString();
+  final data = jsonDecode(text) as Map<String, dynamic>;
+
+  data['parentId'] = newParentId;
+  data['modifiedAt'] = DateTime.now().toIso8601String();
+
+  await metadataFile.writeAsString(jsonEncode(data));
+}
+
 
   Future<void> renameNote({
     required String id,

@@ -297,9 +297,10 @@ Future<void> _promptMove(Note item) async {
     }
     await _storage.moveItem(id: item.id, newParentId: target);
   }
-    SnackBar(
-      content: Text("Moved $count item${count == 1 ? '' : 's'}"),
-    );
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text("Moved $count item${count == 1 ? '' : 's'}")),
+  );
+
     await _loadNotes();
     setState(() {
       _selectedIds.clear();
@@ -450,96 +451,176 @@ Future<void> _promptMove(Note item) async {
   // Tile UI
   // ----------------------------
 
-  Widget _buildNoteTile(Note note) {
-    final icon = note.isFolder ? Icons.folder : Icons.description;
-    final isSelected = _editMode && _isSelected(note);
+Widget _buildNoteTile(Note note) {
+  final icon = note.isFolder ? Icons.folder : Icons.description;
+  final isSelected = _editMode && _isSelected(note);
 
-    return Material(
-      color: isSelected
-          ? Colors.blueGrey.shade200
-          : Colors.blueGrey.shade100,
+  // 1) Base tile UI (NO draggable, NO droptarget)
+  final baseTile = Material(
+    color: isSelected ? Colors.blueGrey.shade200 : Colors.blueGrey.shade100,
+    borderRadius: BorderRadius.circular(16),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
       borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          if (_editMode) {
-            _toggleSelected(note.id);
-            return;
-          }
+      onTap: () {
+        if (_editMode) {
+          _toggleSelected(note.id);
+          return;
+        }
 
-          if (note.isFolder) {
-            setState(() {
-              _currentFolderId = note.id;
-            });
-          } else {
-            debugPrint("Open note ${note.title}");
-          }
-        },
-        onLongPress: () {
-          if (_editMode) {
-            _toggleSelected(note.id);
-          } else {
-            _showContextMenu(note);
-          }
-        },
-        child: Stack(
-          children: [
-            // Main tile content
-            Column(
-              children: [
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Center(
-                        child: Icon(icon, size: 50),
+        if (note.isFolder) {
+          setState(() {
+            _currentFolderId = note.id;
+          });
+        } else {
+          debugPrint("Open note ${note.title}");
+        }
+      },
+      child: Stack(
+        children: [
+          Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  children: [
+                    Center(child: Icon(icon, size: 50)),
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: IconButton(
+                        icon: const Icon(Icons.more_vert),
+                        onPressed: () => _showContextMenu(note),
                       ),
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: IconButton(
-                          icon: const Icon(Icons.more_vert),
-                          onPressed: () => _showContextMenu(note),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  alignment: Alignment.center,
-                  child: Text(
-                    note.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-
-            // Selection overlay
-            if (isSelected)
-              Positioned(
-                top: 8,
-                left: 8,
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.black.withOpacity(0.6),
-                  ),
-                  child: const Icon(
-                    Icons.check,
-                    color: Colors.white,
-                    size: 18,
-                  ),
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
+              Container(
+                padding: const EdgeInsets.all(8),
+                alignment: Alignment.center,
+                child: Text(
+                  note.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+
+          if (isSelected)
+            Positioned(
+              top: 8,
+              left: 8,
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.black.withAlpha(160), // replaces withOpacity
+                ),
+                child: const Icon(Icons.check, color: Colors.white, size: 18),
+              ),
+            ),
+        ],
       ),
+    ),
+  );
+
+  // 2) Draggable wrapper (always enabled)
+  final platform = Theme.of(context).platform;
+  final isDesktop =
+      platform == TargetPlatform.macOS ||
+      platform == TargetPlatform.windows ||
+      platform == TargetPlatform.linux;
+
+  final dragFeedback = Material(
+    color: Colors.transparent,
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.86, end: 1.0),
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      builder: (context, value, child) {
+        return Transform.scale(scale: value, child: child);
+      },
+      child: Container(
+        width: 140,
+        height: 160,
+        decoration: BoxDecoration(
+          color: Colors.blueGrey.shade100,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Center(child: Icon(icon, size: 50)),
+      ),
+    ),
+  );
+
+
+final draggableTile = isDesktop
+    ? Draggable<Note>(
+        data: note,
+dragAnchorStrategy: pointerDragAnchorStrategy,
+feedback: Transform.translate(
+  offset: const Offset(-70, -80), // half of feedback size
+  child: dragFeedback,
+),
+
+        childWhenDragging: Opacity(opacity: 0.35, child: baseTile),
+        child: baseTile,
+      )
+    : LongPressDraggable<Note>(
+        data: note,
+dragAnchorStrategy: pointerDragAnchorStrategy,
+feedback: Transform.translate(
+  offset: const Offset(-70, -80), // half of feedback size
+  child: dragFeedback,
+),
+
+        childWhenDragging: Opacity(opacity: 0.35, child: baseTile),
+        child: baseTile,
+      );
+
+
+  // 3) If it's a folder, make it a drop target.
+  // IMPORTANT: builder returns draggableTile, NOT the DragTarget itself.
+  if (note.isFolder) {
+    return DragTarget<Note>(
+      onWillAcceptWithDetails: (details) {
+        final dragged = details.data;
+        if (dragged.id == note.id) return false;
+        return true;
+      },
+      onAcceptWithDetails: (details) async {
+        final dragged = details.data;
+
+        if (dragged.isFolder &&
+            _wouldCreateCycle(item: dragged, targetFolderId: note.id)) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Can't move a folder into itself/subfolder."),
+            ),
+          );
+          return;
+        }
+
+        await _storage.moveItem(id: dragged.id, newParentId: note.id);
+        await _loadNotes();
+      },
+      builder: (context, candidateData, rejectedData) {
+        final isHovering = candidateData.isNotEmpty && !_editMode;
+
+        return AnimatedScale(
+          scale: isHovering ? 1.03 : 1.0,
+          duration: const Duration(milliseconds: 120),
+          child: draggableTile,
+        );
+      },
     );
   }
+
+  // Non-folder: draggable only
+  return draggableTile;
+}
+
 
   // ----------------------------
   // Build

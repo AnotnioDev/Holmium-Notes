@@ -268,32 +268,43 @@ Future<void> _promptMove(Note item) async {
 
   Future<void> _deleteSelected() async {
     final items = _selectedItems;
+    final count = _selectedItems.length;
     if (items.isEmpty) return;
 
     for (final item in items) {
       await _storage.deleteNote(item.id);
     }
-
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text("Deleted $count item${count == 1 ? '' : 's'}")),
+    );
     await _loadNotes();
-    setState(() => _selectedIds.clear());
+    setState(() {
+      _selectedIds.clear();
+      _editMode = false;
+    });
   }
   Future<void> _moveSelected() async {
   final items = _selectedItems;
+  final count = _selectedItems.length;
   if (items.isEmpty) return;
 
   final target = await _pickMoveDestination();
   if (target == null) return;
 
   for (final item in items) {
-    if (target != null &&
-        _wouldCreateCycle(item: item, targetFolderId: target)) {
+    if (_wouldCreateCycle(item: item, targetFolderId: target)) {
       continue;
     }
     await _storage.moveItem(id: item.id, newParentId: target);
   }
-
-  await _loadNotes();
-  setState(() => _selectedIds.clear());
+    SnackBar(
+      content: Text("Moved $count item${count == 1 ? '' : 's'}"),
+    );
+    await _loadNotes();
+    setState(() {
+      _selectedIds.clear();
+      _editMode = false;
+    });
 }
 
   Future<void> _promptRename(Note note) async {

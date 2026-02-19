@@ -486,7 +486,6 @@ Future<void> _promptColor(Note note) async {
       },
     );
   }
-
   // ----------------------------
   // Create dialogs
   // ----------------------------

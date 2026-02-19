@@ -35,16 +35,17 @@ class NoteStorage {
   }) async {
     final noteDir = await getNoteDir(id);
 
-    final now = DateTime.now().toIso8601String();
+  final now = DateTime.now().millisecondsSinceEpoch;
 
-    final metadata = <String, dynamic>{
-      'id': id,
-      'title': title,
-      'type': type,
-      'parentId': parentId,
-      'createdAt': now,
-      'modifiedAt': now,
-    };
+  final metadata = <String, dynamic>{
+    'id': id,
+    'title': title,
+    'type': type,
+    'parentId': parentId,
+    'createdAt': now,
+    'modifiedAt': now,
+  };
+
 
     final metadataFile = File('${noteDir.path}/metadata.json');
     await metadataFile.writeAsString(jsonEncode(metadata));
@@ -91,7 +92,7 @@ class NoteStorage {
   final data = jsonDecode(text) as Map<String, dynamic>;
 
   data['parentId'] = newParentId;
-  data['modifiedAt'] = DateTime.now().toIso8601String();
+  data['modifiedAt'] = DateTime.now().millisecondsSinceEpoch;
 
   await metadataFile.writeAsString(jsonEncode(data));
 }
@@ -112,7 +113,7 @@ class NoteStorage {
       data['color'] = colorValue;
     }
 
-    data['modifiedAt'] = DateTime.now().toIso8601String();
+    data['modifiedAt'] = DateTime.now().millisecondsSinceEpoch;
     await metadataFile.writeAsString(jsonEncode(data));
   }
 
@@ -130,7 +131,7 @@ class NoteStorage {
     final data = jsonDecode(text) as Map<String, dynamic>;
 
     data['title'] = newTitle;
-    data['modifiedAt'] = DateTime.now().toIso8601String();
+    data['modifiedAt'] = DateTime.now().millisecondsSinceEpoch;
 
     await metadataFile.writeAsString(jsonEncode(data));
   }

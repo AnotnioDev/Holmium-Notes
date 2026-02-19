@@ -19,15 +19,17 @@ class Note {
   String title;
   final String type;
   final String? parentId;
-  final int? colorValue;
 
-  final int? modifiedAt; // NEW: millisecondsSinceEpoch
+  final int? colorValue; // ARGB int, nullable = default
+  final int? modifiedAt; // ms since epoch, nullable
 
   bool get isFolder => type == 'folder';
 }
 
+
 enum SortField { title, modified }
 enum SortDir { asc, desc }
+
 
 class HolmiumNotes extends StatelessWidget {
   const HolmiumNotes({super.key});
@@ -58,20 +60,17 @@ class HolmiumHome extends StatefulWidget {
 }
 
 class _HolmiumHomeState extends State<HolmiumHome> {
-  
   final List<Note> notes = [];
   final NoteStorage _storage = NoteStorage();
 
   bool _fabExpanded = false;
   bool _editMode = false;
+  bool _sidebarOpen = true;
+
   final Set<String> _selectedIds = {};
 
   SortField _sortField = SortField.title;
   SortDir _sortDir = SortDir.asc;
-
-
-
-
   /// null means "Home"
   String? _currentFolderId;
 
@@ -90,34 +89,36 @@ class _HolmiumHomeState extends State<HolmiumHome> {
 
     setState(() {
       notes.clear();
-      for (final m in allMeta) {
-        notes.add(
-          Note(
-            id: m['id'] as String,
-            title: (m['title'] as String?) ?? 'Untitled',
-            type: (m['type'] as String?) ?? 'note',
-            parentId: m['parentId'] as String?,
-            colorValue: m['color'] as int?,
-            modifiedAt: m['modifiedAt'] as int?, // NEW
-          ),
-        );
-      }
+        for (final m in allMeta) {
+          notes.add(
+            Note(
+              id: m['id'] as String,
+              title: (m['title'] as String?) ?? 'Untitled',
+              type: (m['type'] as String?) ?? 'note',
+              parentId: m['parentId'] as String?,
+              colorValue: m['color'] as int?,
+              modifiedAt: m['modifiedAt'] as int?, // simple now
+            ),
+          );
+        }
     });
   }
-
 
   List<Note> get _visibleItems {
     final items = notes.where((n) => n.parentId == _currentFolderId).toList();
 
-    // Folders first (always), then sort within folder/note groups
-    int folderFirstCompare(Note a, Note b) {
-      if (a.isFolder != b.isFolder) return a.isFolder ? -1 : 1;
+    int compare(Note a, Note b) {
+      // Folders first
+      if (a.isFolder != b.isFolder) {
+        return a.isFolder ? -1 : 1;
+      }
 
       int c;
       switch (_sortField) {
         case SortField.title:
           c = a.title.toLowerCase().compareTo(b.title.toLowerCase());
           break;
+
         case SortField.modified:
           final am = a.modifiedAt ?? 0;
           final bm = b.modifiedAt ?? 0;
@@ -128,7 +129,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
       return _sortDir == SortDir.asc ? c : -c;
     }
 
-    items.sort(folderFirstCompare);
+    items.sort(compare);
     return items;
   }
 
@@ -174,6 +175,18 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   List<Note> get _selectedItems =>
       notes.where((n) => _selectedIds.contains(n.id)).toList();
 
+  List<Note> _childrenOf(String? parentId) {
+    return notes
+        .where((n) => n.parentId == parentId)
+        .toList()
+      ..sort((a, b) {
+        // Folders first, then title sort
+        if (a.isFolder != b.isFolder) {
+          return a.isFolder ? -1 : 1;
+        }
+        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      });
+  }
 
   /// Builds "Home / Folder1 / Folder2"
   String _currentPathString({int maxChars = 35}) {
@@ -217,29 +230,6 @@ class _HolmiumHomeState extends State<HolmiumHome> {
       _currentFolderId = folder?.parentId;
       _fabExpanded = false;
     });
-  }
-
-
-  String _generateUniqueTitle(String baseTitle) {
-    final existingTitles = _visibleItems.map((n) => n.title).toSet();
-
-    if (!existingTitles.contains(baseTitle)) return baseTitle;
-
-    int counter = 2;
-    while (existingTitles.contains("$baseTitle $counter")) {
-      counter++;
-    }
-    return "$baseTitle $counter";
-  }
-
-  // ----------------------------
-  // Context menu actions
-  // ----------------------------
-
-
-  Future<void> _deleteNote(Note note) async {
-    await _storage.deleteNote(note.id);
-    await _loadNotes();
   }
 
   Future<void> _showSortPicker() async {
@@ -311,6 +301,27 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   }
 
 
+  String _generateUniqueTitle(String baseTitle) {
+    final existingTitles = _visibleItems.map((n) => n.title).toSet();
+
+    if (!existingTitles.contains(baseTitle)) return baseTitle;
+
+    int counter = 2;
+    while (existingTitles.contains("$baseTitle $counter")) {
+      counter++;
+    }
+    return "$baseTitle $counter";
+  }
+
+  // ----------------------------
+  // Context menu actions
+  // ----------------------------
+
+
+  Future<void> _deleteNote(Note note) async {
+    await _storage.deleteNote(note.id);
+    await _loadNotes();
+  }
 
 Future<void> _promptMove(Note item) async {
   const cancelToken = '__CANCEL__';
@@ -590,7 +601,6 @@ Future<void> _promptColor(Note note) async {
       },
     );
   }
-
   // ----------------------------
   // Create dialogs
   // ----------------------------
@@ -642,9 +652,74 @@ Future<void> _promptColor(Note note) async {
     await _loadNotes();
   }
 
-  // ----------------------------
-  // Tile UI
-  // ----------------------------
+  Widget _buildSidebar() {
+    final roots = _childrenOf(null); // top-level stuff (Home)
+
+    return Container(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Text(
+              'Folders',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          ...roots.map(_buildSidebarItem),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSidebarItem(Note note) {
+    final children = _childrenOf(note.id);
+    final isCurrentFolder = note.isFolder && note.id == _currentFolderId;
+
+    if (note.isFolder) {
+      return Theme(
+        data: Theme.of(context).copyWith(
+          dividerColor: Colors.transparent,
+        ),
+        child: ExpansionTile(
+          initiallyExpanded: isCurrentFolder,
+          leading: const Icon(Icons.folder),
+          title: InkWell(
+            onTap: () {
+              setState(() {
+                _currentFolderId = note.id;
+                _editMode = false;
+                _selectedIds.clear();
+              });
+            },
+            child: Text(
+              note.title,
+              style: isCurrentFolder
+                  ? const TextStyle(fontWeight: FontWeight.bold)
+                  : null,
+            ),
+          ),
+          children: children.map(_buildSidebarItem).toList(),
+        ),
+      );
+    } else {
+      // Note entry
+      return ListTile(
+        dense: true,
+        leading: const Icon(Icons.description, size: 18),
+        title: Text(
+          note.title,
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: () {
+          // later: open the note editor
+          debugPrint('Open note from sidebar: ${note.title}');
+        },
+      );
+    }
+  }
+
 
 Widget _buildNoteTile(Note note) {
   final icon = note.isFolder ? Icons.folder : Icons.description;
@@ -831,8 +906,6 @@ feedback: Transform.translate(
 
   @override
   Widget build(BuildContext context) {
-    final items = _visibleItems;
-
     return Scaffold(
       appBar: AppBar(
       title: Text(
@@ -845,28 +918,43 @@ feedback: Transform.translate(
                 onPressed: _goBack,
               ),
               actions: [
+                IconButton(
+                  icon: Icon(_sidebarOpen ? Icons.menu_open : Icons.menu),
+                  tooltip: _sidebarOpen ? 'Hide sidebar' : 'Show sidebar',
+                  onPressed: () {
+                    setState(() {
+                      _sidebarOpen = !_sidebarOpen;
+                    });
+                  },
+                ),
                 Padding(
                   padding: const EdgeInsets.only(right: 4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: Icon(_editMode ? Icons.close : Icons.edit),
-                        tooltip: _editMode ? 'Exit edit mode' : 'Edit',
-                        onPressed: _toggleEditMode,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          _sortField == SortField.title ? Icons.sort_by_alpha : Icons.schedule,
+                  child: SizedBox(
+                    height: kToolbarHeight,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 40, height: 28),
+                          icon: Icon(_editMode ? Icons.close : Icons.edit),
+                          tooltip: _editMode ? 'Exit edit mode' : 'Edit',
+                          onPressed: _toggleEditMode,
                         ),
-                        tooltip: 'Sort',
-                        onPressed: _showSortPicker,
-                      ),
-                    ],
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 40, height: 28),
+                          icon: Icon(
+                            _sortField == SortField.title ? Icons.sort_by_alpha : Icons.schedule,
+                          ),
+                          tooltip: 'Sort',
+                          onPressed: _showSortPicker,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
-
       ),
       bottomNavigationBar: _editMode
           ? SafeArea(
@@ -899,22 +987,47 @@ feedback: Transform.translate(
             )
           : null,
 
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: GridView.builder(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 5,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            childAspectRatio: 0.8,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              // Simple guard so it doesn't completely implode on tiny windows
+              if (constraints.maxWidth < 600 || constraints.maxHeight < 400) {
+                return const Center(
+                  child: Text('Make the window bigger to use Holmium Notes.'),
+                );
+              }
+
+              final grid = Padding(
+                padding: const EdgeInsets.all(16),
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 180,   // "target" tile width, not fixed count
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    childAspectRatio: 0.8,
+                  ),
+                  itemCount: _visibleItems.length,
+                  itemBuilder: (context, index) {
+                    final note = _visibleItems[index];
+                    return _buildNoteTile(note);
+                  },
+                ),
+              );
+
+              return Row(
+                children: [
+                  if (_sidebarOpen) ...[
+                    SizedBox(
+                      width: 260,
+                      child: _buildSidebar(),
+                    ),
+                    const VerticalDivider(width: 1),
+                  ],
+                  Expanded(child: grid),
+                ],
+              );
+            },
           ),
-          itemCount: items.length,
-          itemBuilder: (context, index) {
-            final note = items[index];
-            return _buildNoteTile(note);
-          },
-        ),
-      ),
+
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

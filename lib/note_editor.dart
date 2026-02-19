@@ -112,6 +112,40 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     });
   }
 
+  void _showBlockMenu(int index) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.add),
+                title: const Text('Add paragraph below'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _addParagraphBelow(index);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete),
+                title: const Text('Delete block'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _deleteBlock(index);
+                },
+              ),
+              // Later: add 'Turn into heading', 'Insert image', etc.
+              const SizedBox(height: 4),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _deleteBlock(int index) {
     if (_blocks.length == 1) {
       // Never delete the last block; just clear it.
@@ -203,62 +237,54 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
           ),
 
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _blocks.length,
-              itemBuilder: (context, index) {
-                final block = _blocks[index];
-                final id = block['id'] as String;
-                final controller = _controllers[id]!;
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+                itemCount: _blocks.length,
+                itemBuilder: (context, index) {
+                  final block = _blocks[index];
+                  final id = block['id'] as String;
+                  final controller = _controllers[id]!;
 
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    child: Column(
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              'Paragraph',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                  ),
-                            ),
-                            const Spacer(),
-                            IconButton(
-                              tooltip: 'Add below',
-                              icon: const Icon(Icons.add),
-                              onPressed: () => _addParagraphBelow(index),
-                            ),
-                            IconButton(
-                              tooltip: 'Delete block',
-                              icon: const Icon(Icons.delete),
-                              onPressed: () => _deleteBlock(index),
-                            ),
-                          ],
+                        // Left gutter – tiny menu / plus, etc.
+                        IconButton(
+                          icon: const Icon(Icons.more_horiz, size: 18),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                          onPressed: () {
+                            _showBlockMenu(index);
+                          },
                         ),
-                        TextField(
-                          controller: controller,
-                          maxLines: null,
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            hintText: 'Start typing...',
+                        const SizedBox(width: 8),
+
+                        // Actual text area
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            maxLines: null,
+                            keyboardType: TextInputType.multiline,
+                            decoration: const InputDecoration(
+                              border: InputBorder.none,
+                              isCollapsed: true,
+                              hintText: 'Type something...',
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
+        ),
         ],
       ),
     );

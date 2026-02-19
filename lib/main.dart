@@ -180,9 +180,8 @@ class _HolmiumHomeState extends State<HolmiumHome> {
         .where((n) => n.parentId == parentId)
         .toList()
       ..sort((a, b) {
-        // Folders first, then title sort
         if (a.isFolder != b.isFolder) {
-          return a.isFolder ? -1 : 1;
+          return a.isFolder ? -1 : 1; // folders first
         }
         return a.title.toLowerCase().compareTo(b.title.toLowerCase());
       });
@@ -667,55 +666,68 @@ Future<void> _promptColor(Note note) async {
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
-          ...roots.map(_buildSidebarItem),
+          ...roots.map((note) => _buildSidebarItem(note, depth: 0)),
         ],
       ),
     );
   }
 
-  Widget _buildSidebarItem(Note note) {
+  Widget _buildSidebarItem(Note note, {required int depth}) {
     final children = _childrenOf(note.id);
     final isCurrentFolder = note.isFolder && note.id == _currentFolderId;
 
+    // base indent per level
+    final double indent = 12.0 * depth;
+
     if (note.isFolder) {
-      return Theme(
-        data: Theme.of(context).copyWith(
-          dividerColor: Colors.transparent,
-        ),
-        child: ExpansionTile(
-          initiallyExpanded: isCurrentFolder,
-          leading: const Icon(Icons.folder),
-          title: InkWell(
-            onTap: () {
-              setState(() {
-                _currentFolderId = note.id;
-                _editMode = false;
-                _selectedIds.clear();
-              });
-            },
-            child: Text(
-              note.title,
-              style: isCurrentFolder
-                  ? const TextStyle(fontWeight: FontWeight.bold)
-                  : null,
-            ),
+      return Padding(
+        padding: EdgeInsets.only(left: indent),
+        child: Theme(
+          data: Theme.of(context).copyWith(
+            dividerColor: Colors.transparent,
           ),
-          children: children.map(_buildSidebarItem).toList(),
+          child: ExpansionTile(
+            initiallyExpanded: isCurrentFolder,
+            leading: const Icon(Icons.folder),
+            title: InkWell(
+              onTap: () {
+                // tapping the folder name should navigate to that folder
+                setState(() {
+                  _currentFolderId = note.id;
+                  _editMode = false;
+                  _selectedIds.clear();
+                });
+              },
+              child: Text(
+                note.title,
+                style: isCurrentFolder
+                    ? const TextStyle(fontWeight: FontWeight.bold)
+                    : null,
+              ),
+            ),
+            children: children
+                .map((child) => _buildSidebarItem(child, depth: depth + 1))
+                .toList(),
+          ),
         ),
       );
     } else {
       // Note entry
-      return ListTile(
-        dense: true,
-        leading: const Icon(Icons.description, size: 18),
-        title: Text(
-          note.title,
-          overflow: TextOverflow.ellipsis,
+      return Padding(
+        padding: EdgeInsets.only(left: indent + 24), // a bit more than folder
+        child: ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.only(right: 16),
+          leading: const Icon(Icons.description, size: 18),
+          title: Text(
+            note.title,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: () {
+            // later: open the note editor
+            debugPrint('Open note from sidebar: ${note.title}');
+          },
         ),
-        onTap: () {
-          // later: open the note editor
-          debugPrint('Open note from sidebar: ${note.title}');
-        },
       );
     }
   }
@@ -907,55 +919,71 @@ feedback: Transform.translate(
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-      title: Text(
-        _editMode ? '${_selectedIds.length} selected' : _currentPathString(),
+    appBar: AppBar(
+      leading: IconButton(
+        icon: Icon(_sidebarOpen ? Icons.menu_open : Icons.menu),
+        tooltip: _sidebarOpen ? 'Hide sidebar' : 'Show sidebar',
+        onPressed: () {
+          setState(() {
+            _sidebarOpen = !_sidebarOpen;
+          });
+        },
       ),
-        leading: _currentFolderId == null
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _goBack,
-              ),
-              actions: [
+      title: Row(
+        children: [
+          if (_currentFolderId != null)
+            IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              icon: const Icon(Icons.arrow_back),
+              tooltip: 'Up',
+              onPressed: _goBack,
+            ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              _editMode
+                  ? '${_selectedIds.length} selected'
+                  : _currentPathString(),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: SizedBox(
+            height: kToolbarHeight,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
                 IconButton(
-                  icon: Icon(_sidebarOpen ? Icons.menu_open : Icons.menu),
-                  tooltip: _sidebarOpen ? 'Hide sidebar' : 'Show sidebar',
-                  onPressed: () {
-                    setState(() {
-                      _sidebarOpen = !_sidebarOpen;
-                    });
-                  },
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 40, height: 28),
+                  icon: Icon(_editMode ? Icons.close : Icons.edit),
+                  tooltip: _editMode ? 'Exit edit mode' : 'Edit',
+                  onPressed: _toggleEditMode,
                 ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: SizedBox(
-                    height: kToolbarHeight,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(width: 40, height: 28),
-                          icon: Icon(_editMode ? Icons.close : Icons.edit),
-                          tooltip: _editMode ? 'Exit edit mode' : 'Edit',
-                          onPressed: _toggleEditMode,
-                        ),
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(width: 40, height: 28),
-                          icon: Icon(
-                            _sortField == SortField.title ? Icons.sort_by_alpha : Icons.schedule,
-                          ),
-                          tooltip: 'Sort',
-                          onPressed: _showSortPicker,
-                        ),
-                      ],
-                    ),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 40, height: 28),
+                  icon: Icon(
+                    _sortField == SortField.title
+                        ? Icons.sort_by_alpha
+                        : Icons.schedule,
                   ),
+                  tooltip: 'Sort',
+                  onPressed: _showSortPicker,
                 ),
               ],
-      ),
+            ),
+          ),
+        ),
+      ],
+    ),
       bottomNavigationBar: _editMode
           ? SafeArea(
               child: Container(

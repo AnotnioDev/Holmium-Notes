@@ -58,6 +58,16 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  fonts:
+  - family: Inter
+    fonts:
+      - asset: assets/fonts/Inter.ttf
+  - family: BetaniaPatmos
+    fonts:
+      - asset: assets/fonts/BetaniaPatmos.ttf
+  - family: Montserrat
+    fonts:
+      - asset: assets/fonts/Montserrat.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:
@@ -89,3 +99,5 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+

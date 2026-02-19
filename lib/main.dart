@@ -32,15 +32,15 @@ class HolmiumNotes extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Holmium Notes',
-      themeMode: ThemeMode.dark, // force dark for now
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: Brightness.light),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: Brightness.dark),
-      ),
+    theme: ThemeData(
+      useMaterial3: true,
+      fontFamily: 'Montserrat',
+    ),
+    darkTheme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      fontFamily: 'Montserrat',
+    ),
       home: const HolmiumHome(),
     );
   }

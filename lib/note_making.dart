@@ -11,9 +11,7 @@ class NoteStorage {
     final docsDir = await _getAppDocsDir();
     final notesRoot = Directory('${docsDir.path}/notes');
 
-    if (!await notesRoot.exists()) {
-      await notesRoot.create(recursive: true);
-    }
+    await notesRoot.create(recursive: true); // checks for directory and makes one if not there
 
     return notesRoot;
   }

@@ -906,8 +906,6 @@ feedback: Transform.translate(
 
   @override
   Widget build(BuildContext context) {
-    final items = _visibleItems;
-
     return Scaffold(
       appBar: AppBar(
       title: Text(

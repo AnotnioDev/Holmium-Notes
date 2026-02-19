@@ -342,7 +342,7 @@ Future<void> _promptMove(Note item) async {
 
 Future<void> _promptColor(Note note) async {
   final colors = <String, Color>{
-    'Default': Colors.transparent, // we'll treat as null
+    'Default': const Color.fromARGB(0, 0, 0, 0), // we'll treat as null
     'Grey': Colors.blueGrey,
     'Blue': const Color.fromARGB(255, 73, 124, 165),
     'Green': const Color.fromARGB(255, 74, 134, 76),
@@ -545,7 +545,7 @@ Future<void> _promptColor(Note note) async {
 Widget _buildNoteTile(Note note) {
   final icon = note.isFolder ? Icons.folder : Icons.description;
   final isSelected = _editMode && _isSelected(note);
-  final Color defaultTile = Theme.of(context).colorScheme.surface;
+  final Color defaultTile = Theme.of(context).colorScheme.surfaceContainerHigh;
   final Color selectedTile = Theme.of(context).colorScheme.surfaceContainerHighest;
 
   final Color tileColor = Color(note.colorValue ?? defaultTile.toARGB32()

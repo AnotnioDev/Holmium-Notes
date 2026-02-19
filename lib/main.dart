@@ -65,6 +65,8 @@ class _HolmiumHomeState extends State<HolmiumHome> {
 
   bool _fabExpanded = false;
   bool _editMode = false;
+  bool _sidebarOpen = true;
+
   final Set<String> _selectedIds = {};
 
   SortField _sortField = SortField.title;
@@ -173,6 +175,18 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   List<Note> get _selectedItems =>
       notes.where((n) => _selectedIds.contains(n.id)).toList();
 
+  List<Note> _childrenOf(String? parentId) {
+    return notes
+        .where((n) => n.parentId == parentId)
+        .toList()
+      ..sort((a, b) {
+        // Folders first, then title sort
+        if (a.isFolder != b.isFolder) {
+          return a.isFolder ? -1 : 1;
+        }
+        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      });
+  }
 
   /// Builds "Home / Folder1 / Folder2"
   String _currentPathString({int maxChars = 35}) {
@@ -638,9 +652,74 @@ Future<void> _promptColor(Note note) async {
     await _loadNotes();
   }
 
-  // ----------------------------
-  // Tile UI
-  // ----------------------------
+  Widget _buildSidebar() {
+    final roots = _childrenOf(null); // top-level stuff (Home)
+
+    return Container(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Text(
+              'Folders',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          ...roots.map(_buildSidebarItem),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSidebarItem(Note note) {
+    final children = _childrenOf(note.id);
+    final isCurrentFolder = note.isFolder && note.id == _currentFolderId;
+
+    if (note.isFolder) {
+      return Theme(
+        data: Theme.of(context).copyWith(
+          dividerColor: Colors.transparent,
+        ),
+        child: ExpansionTile(
+          initiallyExpanded: isCurrentFolder,
+          leading: const Icon(Icons.folder),
+          title: InkWell(
+            onTap: () {
+              setState(() {
+                _currentFolderId = note.id;
+                _editMode = false;
+                _selectedIds.clear();
+              });
+            },
+            child: Text(
+              note.title,
+              style: isCurrentFolder
+                  ? const TextStyle(fontWeight: FontWeight.bold)
+                  : null,
+            ),
+          ),
+          children: children.map(_buildSidebarItem).toList(),
+        ),
+      );
+    } else {
+      // Note entry
+      return ListTile(
+        dense: true,
+        leading: const Icon(Icons.description, size: 18),
+        title: Text(
+          note.title,
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: () {
+          // later: open the note editor
+          debugPrint('Open note from sidebar: ${note.title}');
+        },
+      );
+    }
+  }
+
 
 Widget _buildNoteTile(Note note) {
   final icon = note.isFolder ? Icons.folder : Icons.description;
@@ -841,6 +920,15 @@ feedback: Transform.translate(
                 onPressed: _goBack,
               ),
               actions: [
+                IconButton(
+                  icon: Icon(_sidebarOpen ? Icons.menu_open : Icons.menu),
+                  tooltip: _sidebarOpen ? 'Hide sidebar' : 'Show sidebar',
+                  onPressed: () {
+                    setState(() {
+                      _sidebarOpen = !_sidebarOpen;
+                    });
+                  },
+                ),
                 Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: SizedBox(
@@ -869,7 +957,6 @@ feedback: Transform.translate(
                   ),
                 ),
               ],
-
       ),
       bottomNavigationBar: _editMode
           ? SafeArea(
@@ -902,22 +989,47 @@ feedback: Transform.translate(
             )
           : null,
 
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: GridView.builder(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 5,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            childAspectRatio: 0.8,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              // Simple guard so it doesn't completely implode on tiny windows
+              if (constraints.maxWidth < 600 || constraints.maxHeight < 400) {
+                return const Center(
+                  child: Text('Make the window bigger to use Holmium Notes.'),
+                );
+              }
+
+              final grid = Padding(
+                padding: const EdgeInsets.all(16),
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 180,   // "target" tile width, not fixed count
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    childAspectRatio: 0.8,
+                  ),
+                  itemCount: _visibleItems.length,
+                  itemBuilder: (context, index) {
+                    final note = _visibleItems[index];
+                    return _buildNoteTile(note);
+                  },
+                ),
+              );
+
+              return Row(
+                children: [
+                  if (_sidebarOpen) ...[
+                    SizedBox(
+                      width: 260,
+                      child: _buildSidebar(),
+                    ),
+                    const VerticalDivider(width: 1),
+                  ],
+                  Expanded(child: grid),
+                ],
+              );
+            },
           ),
-          itemCount: items.length,
-          itemBuilder: (context, index) {
-            final note = items[index];
-            return _buildNoteTile(note);
-          },
-        ),
-      ),
+
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

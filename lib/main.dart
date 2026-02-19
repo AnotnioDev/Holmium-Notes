@@ -304,6 +304,7 @@ Future<void> _promptMove(Note item) async {
     for (final item in items) {
       await _storage.deleteNote(item.id);
     }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text("Deleted $count item${count == 1 ? '' : 's'}")),
     );
@@ -327,6 +328,7 @@ Future<void> _promptMove(Note item) async {
     }
     await _storage.moveItem(id: item.id, newParentId: target);
   }
+  if (!mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text("Moved $count item${count == 1 ? '' : 's'}")),
   );
@@ -382,7 +384,7 @@ Future<void> _promptColor(Note note) async {
   if (chosen == null) return;
 
   // Default = remove stored color
-  final int? newColorValue = (chosen == Colors.transparent) ? null : chosen.value;
+  final int? newColorValue = (chosen == Colors.transparent) ? null : chosen.toARGB32();
 
   await _storage.setColor(id: note.id, colorValue: newColorValue);
   await _loadNotes();
@@ -546,7 +548,8 @@ Widget _buildNoteTile(Note note) {
   final Color defaultTile = Theme.of(context).colorScheme.surface;
   final Color selectedTile = Theme.of(context).colorScheme.surfaceContainerHighest;
 
-  final Color tileColor = Color(note.colorValue ?? defaultTile.value);
+  final Color tileColor = Color(note.colorValue ?? defaultTile.toARGB32()
+);
 
   final Color bg = isSelected ? selectedTile : tileColor;
 

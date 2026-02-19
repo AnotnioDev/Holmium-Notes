@@ -142,4 +142,54 @@ class NoteStorage {
       await dir.delete(recursive: true);
     }
   }
+  // ----------------------------
+  // Content loading & saving
+  // ----------------------------
+
+  Future<Map<String, dynamic>> loadContent(String id) async {
+    final dir = await getNoteDir(id);
+    final contentFile = File('${dir.path}/content.json');
+
+    if (!await contentFile.exists()) {
+      // If somehow missing, create a default empty content structure.
+      final empty = <String, dynamic>{'blocks': []};
+      await contentFile.writeAsString(jsonEncode(empty));
+      return empty;
+    }
+
+    final text = await contentFile.readAsString();
+    final data = jsonDecode(text);
+
+    if (data is Map<String, dynamic>) {
+      // Make sure there's at least a 'blocks' list.
+      data['blocks'] ??= [];
+      if (data['blocks'] is! List) {
+        data['blocks'] = [];
+      }
+      return data;
+    }
+
+    // Fallback if file is weird
+    return <String, dynamic>{'blocks': []};
+  }
+
+  Future<void> saveContent(String id, Map<String, dynamic> content) async {
+    final dir = await getNoteDir(id);
+
+    // 1) Save content.json
+    final contentFile = File('${dir.path}/content.json');
+    await contentFile.writeAsString(jsonEncode(content));
+
+    // 2) Touch metadata.modifiedAt
+    final metadataFile = File('${dir.path}/metadata.json');
+    if (await metadataFile.exists()) {
+      final text = await metadataFile.readAsString();
+      final data = jsonDecode(text);
+
+      if (data is Map<String, dynamic>) {
+        data['modifiedAt'] = DateTime.now().millisecondsSinceEpoch;
+        await metadataFile.writeAsString(jsonEncode(data));
+      }
+    }
+  }
 }

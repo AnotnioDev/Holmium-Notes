@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:holmium_notes/note_making.dart';
+import 'package:holmium_notes/note_editor.dart';
 
 void main() {
   runApp(const HolmiumNotes());
@@ -83,7 +84,19 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   // ----------------------------
   // Loading + helpers
   // ----------------------------
+  Future<void> _openNoteEditor(Note note) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => NoteEditorPage(
+          note: note,
+          storage: _storage,
+        ),
+      ),
+    );
 
+    // When coming back, reload notes so modifiedAt / metadata is fresh.
+    await _loadNotes();
+  }
   Future<void> _loadNotes() async {
     final allMeta = await _storage.listAllMetadata();
 
@@ -725,7 +738,7 @@ Future<void> _promptColor(Note note) async {
           ),
           onTap: () {
             // later: open the note editor
-            debugPrint('Open note from sidebar: ${note.title}');
+            _openNoteEditor(note);
           },
         ),
       );
@@ -763,7 +776,7 @@ Widget _buildNoteTile(Note note) {
             _currentFolderId = note.id;
           });
         } else {
-          debugPrint("Open note ${note.title}");
+          _openNoteEditor(note);
         }
       },
       child: Stack(

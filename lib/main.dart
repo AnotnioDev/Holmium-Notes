@@ -12,6 +12,7 @@ class Note {
     required this.type,
     this.parentId,
     this.colorValue,
+    this.modifiedAt, // NEW
   });
 
   final String id;
@@ -20,9 +21,14 @@ class Note {
   final String? parentId;
 
   final int? colorValue; // ARGB int, nullable = default
+  final int? modifiedAt; // ms since epoch, nullable
 
   bool get isFolder => type == 'folder';
 }
+
+
+enum SortField { title, modified }
+enum SortDir { asc, desc }
 
 
 class HolmiumNotes extends StatelessWidget {
@@ -61,8 +67,8 @@ class _HolmiumHomeState extends State<HolmiumHome> {
   bool _editMode = false;
   final Set<String> _selectedIds = {};
 
-
-
+  SortField _sortField = SortField.title;
+  SortDir _sortDir = SortDir.asc;
   /// null means "Home"
   String? _currentFolderId;
 
@@ -81,23 +87,50 @@ class _HolmiumHomeState extends State<HolmiumHome> {
 
     setState(() {
       notes.clear();
-      for (final m in allMeta) {
-        notes.add(
-          Note(
-            id: m['id'] as String,
-            title: (m['title'] as String?) ?? 'Untitled',
-            type: (m['type'] as String?) ?? 'note',
-            parentId: m['parentId'] as String?, // can be null
-            colorValue: m['color'] as int?,
-          ),
-        );
-      }
+        for (final m in allMeta) {
+          notes.add(
+            Note(
+              id: m['id'] as String,
+              title: (m['title'] as String?) ?? 'Untitled',
+              type: (m['type'] as String?) ?? 'note',
+              parentId: m['parentId'] as String?,
+              colorValue: m['color'] as int?,
+              modifiedAt: m['modifiedAt'] as int?, // simple now
+            ),
+          );
+        }
     });
   }
 
   List<Note> get _visibleItems {
-    return notes.where((n) => n.parentId == _currentFolderId).toList();
+    final items = notes.where((n) => n.parentId == _currentFolderId).toList();
+
+    int compare(Note a, Note b) {
+      // Folders first
+      if (a.isFolder != b.isFolder) {
+        return a.isFolder ? -1 : 1;
+      }
+
+      int c;
+      switch (_sortField) {
+        case SortField.title:
+          c = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          break;
+
+        case SortField.modified:
+          final am = a.modifiedAt ?? 0;
+          final bm = b.modifiedAt ?? 0;
+          c = am.compareTo(bm);
+          break;
+      }
+
+      return _sortDir == SortDir.asc ? c : -c;
+    }
+
+    items.sort(compare);
+    return items;
   }
+
 
   Note? _findById(String id) {
     for (final n in notes) {
@@ -183,6 +216,74 @@ class _HolmiumHomeState extends State<HolmiumHome> {
       _currentFolderId = folder?.parentId;
       _fabExpanded = false;
     });
+  }
+
+  Future<void> _showSortPicker() async {
+    await showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text('Sort'),
+                subtitle: Text('Choose field and direction'),
+              ),
+
+              // --- Sort Field ---
+              ListTile(
+                leading: const Icon(Icons.sort_by_alpha),
+                title: const Text('Alphabetical'),
+                trailing: _sortField == SortField.title
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () {
+                  setState(() => _sortField = SortField.title);
+                  Navigator.pop(context);
+                },
+              ),
+
+              ListTile(
+                leading: const Icon(Icons.schedule),
+                title: const Text('Last modified'),
+                trailing: _sortField == SortField.modified
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () {
+                  setState(() => _sortField = SortField.modified);
+                  Navigator.pop(context);
+                },
+              ),
+
+              const Divider(),
+
+              // --- Direction ---
+              ListTile(
+                leading: Icon(
+                  _sortDir == SortDir.asc
+                      ? Icons.arrow_upward
+                      : Icons.arrow_downward,
+                ),
+                title: Text(
+                  _sortDir == SortDir.asc ? 'Ascending' : 'Descending',
+                ),
+                onTap: () {
+                  setState(() {
+                    _sortDir =
+                        _sortDir == SortDir.asc ? SortDir.desc : SortDir.asc;
+                  });
+                  Navigator.pop(context);
+                },
+              ),
+
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
+    );
   }
 
 
@@ -740,12 +841,35 @@ feedback: Transform.translate(
                 onPressed: _goBack,
               ),
               actions: [
-                IconButton(
-                  icon: Icon(_editMode ? Icons.close : Icons.edit),
-                  tooltip: _editMode ? 'Exit edit mode' : 'Edit',
-                  onPressed: _toggleEditMode,
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: SizedBox(
+                    height: kToolbarHeight,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 40, height: 28),
+                          icon: Icon(_editMode ? Icons.close : Icons.edit),
+                          tooltip: _editMode ? 'Exit edit mode' : 'Edit',
+                          onPressed: _toggleEditMode,
+                        ),
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 40, height: 28),
+                          icon: Icon(
+                            _sortField == SortField.title ? Icons.sort_by_alpha : Icons.schedule,
+                          ),
+                          tooltip: 'Sort',
+                          onPressed: _showSortPicker,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
+
       ),
       bottomNavigationBar: _editMode
           ? SafeArea(

@@ -20,7 +20,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
   bool _loading = true;
   bool _saving = false;
 
-  // Each block: { 'id': String, 'type': 'paragraph', 'text': String }
+  // Each block: { 'id': String, 'type': 'paragraph' | 'image' | 'link', 'text': String, ... }
   List<Map<String, dynamic>> _blocks = [];
 
   // A controller per block for quick editing.
@@ -40,6 +40,10 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     super.dispose();
   }
 
+  // ----------------------------
+  // Loading / saving
+  // ----------------------------
+
   Future<void> _loadContent() async {
     final content = await widget.storage.loadContent(widget.note.id);
 
@@ -48,7 +52,8 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     _blocks = rawBlocks
         .whereType<Map>() // safety
         .map<Map<String, dynamic>>((b) => {
-              'id': b['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
+              'id': b['id']?.toString() ??
+                  DateTime.now().millisecondsSinceEpoch.toString(),
               'type': b['type']?.toString() ?? 'paragraph',
               'text': b['text']?.toString() ?? '',
             })
@@ -60,7 +65,9 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
 
     for (final block in _blocks) {
       final id = block['id'] as String;
-      _controllers[id] = TextEditingController(text: block['text'] as String);
+      _controllers[id] = TextEditingController(
+        text: block['text'] as String,
+      );
     }
 
     if (mounted) {
@@ -102,7 +109,11 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     );
   }
 
-  void _addParagraphBelow(int index) {
+  // ----------------------------
+  // Block operations
+  // ----------------------------
+
+  void _insertParagraphBelow(int index) {
     final newBlock = _newParagraphBlock();
 
     setState(() {
@@ -110,40 +121,6 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
       _controllers[newBlock['id'] as String] =
           TextEditingController(text: '');
     });
-  }
-
-  void _showBlockMenu(int index) {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.add),
-                title: const Text('Add paragraph below'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _addParagraphBelow(index);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete),
-                title: const Text('Delete block'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _deleteBlock(index);
-                },
-              ),
-              // Later: add 'Turn into heading', 'Insert image', etc.
-              const SizedBox(height: 4),
-            ],
-          ),
-        );
-      },
-    );
   }
 
   void _deleteBlock(int index) {
@@ -161,6 +138,197 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
 
     setState(() {});
   }
+
+  void _changeBlockType(int index, String newType) {
+    setState(() {
+      _blocks[index]['type'] = newType;
+      // For now, type change doesn't alter data,
+      // but later you can add extra fields for image, link, etc.
+    });
+  }
+
+  // ----------------------------
+  // Block menus
+  // ----------------------------
+
+  void _showBlockTypeMenu(int index) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.text_fields),
+                title: const Text('Paragraph'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _changeBlockType(index, 'paragraph');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.image),
+                title: const Text('Image'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _changeBlockType(index, 'image');
+                  // Later: prompt for image selection and store path in block.
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.link),
+                title: const Text('Embedded link'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _changeBlockType(index, 'link');
+                  // Later: maybe show a dialog for the URL.
+                },
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.delete),
+                title: const Text('Delete block'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _deleteBlock(index);
+                },
+              ),
+              const SizedBox(height: 4),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // ----------------------------
+  // Block widgets
+  // ----------------------------
+
+  Widget _buildBlock(int index) {
+    final block = _blocks[index];
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Left gutter – three dots
+        IconButton(
+          icon: const Icon(Icons.more_horiz, size: 18),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          onPressed: () => _showBlockTypeMenu(index),
+        ),
+        const SizedBox(width: 8),
+
+        // Content
+        Expanded(
+          child: _buildBlockContent(index, block),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAddButton(int index) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 40, top: 4),
+      child: InkWell(
+        onTap: () => _insertParagraphBelow(index),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.add, size: 18),
+            const SizedBox(width: 6),
+            Text(
+              'Add block',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBlockContent(int index, Map<String, dynamic> block) {
+    final type = block['type'] as String? ?? 'paragraph';
+
+    switch (type) {
+      case 'image':
+        return _buildImageBlock(index, block);
+      case 'link':
+        return _buildLinkBlock(index, block);
+      case 'paragraph':
+      default:
+        return _buildParagraphBlock(index, block);
+    }
+  }
+
+  Widget _buildParagraphBlock(int index, Map<String, dynamic> block) {
+    final id = block['id'] as String;
+    final controller = _controllers[id]!;
+
+    // NOTE: Right now Enter and Shift+Enter both just insert newlines.
+    // To split blocks on Enter and use Shift+Enter for newline,
+    // you'd intercept key events and split controller.text at the caret.
+    return TextField(
+      controller: controller,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      decoration: const InputDecoration(
+        border: InputBorder.none,
+        isCollapsed: true,
+        hintText: 'Type something...',
+      ),
+    );
+  }
+
+  Widget _buildImageBlock(int index, Map<String, dynamic> block) {
+    // Placeholder image block until you wire actual assets.
+    return Container(
+      height: 160,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'Image block (type: image)',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+
+  Widget _buildLinkBlock(int index, Map<String, dynamic> block) {
+    final id = block['id'] as String;
+    final controller = _controllers[id]!;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Link',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+        ),
+        const SizedBox(height: 4),
+        TextField(
+          controller: controller,
+          maxLines: 1,
+          decoration: const InputDecoration(
+            isDense: true,
+            border: UnderlineInputBorder(),
+            hintText: 'Paste or type a URL...',
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ----------------------------
+  // Build
+  // ----------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -202,7 +370,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
       ),
       body: Column(
         children: [
-          // Simple formatting bar placeholder
+          // Formatting bar placeholder (for future bold/size/colour etc.)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
@@ -216,75 +384,57 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             child: Row(
               children: [
                 Text(
-                  'Blocks',
+                  'Formatting',
                   style: Theme.of(context).textTheme.labelMedium,
                 ),
-                const Spacer(),
+                const SizedBox(width: 12),
                 IconButton(
-                  tooltip: 'Add paragraph at end',
-                  icon: const Icon(Icons.add),
-                  onPressed: () {
-                    setState(() {
-                      final newBlock = _newParagraphBlock();
-                      _blocks.add(newBlock);
-                      _controllers[newBlock['id'] as String] =
-                          TextEditingController(text: '');
-                    });
-                  },
+                  tooltip: 'Bold (todo)',
+                  icon: const Icon(Icons.format_bold),
+                  onPressed: null, // wire up later
                 ),
+                IconButton(
+                  tooltip: 'Italic (todo)',
+                  icon: const Icon(Icons.format_italic),
+                  onPressed: null,
+                ),
+                IconButton(
+                  tooltip: 'Text size (todo)',
+                  icon: const Icon(Icons.format_size),
+                  onPressed: null,
+                ),
+                const Spacer(),
+                // You could add per-document options here later.
               ],
             ),
           ),
 
           Expanded(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 800),
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-                itemCount: _blocks.length,
-                itemBuilder: (context, index) {
-                  final block = _blocks[index];
-                  final id = block['id'] as String;
-                  final controller = _controllers[id]!;
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Left gutter – tiny menu / plus, etc.
-                        IconButton(
-                          icon: const Icon(Icons.more_horiz, size: 18),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                          onPressed: () {
-                            _showBlockMenu(index);
-                          },
-                        ),
-                        const SizedBox(width: 8),
-
-                        // Actual text area
-                        Expanded(
-                          child: TextField(
-                            controller: controller,
-                            maxLines: null,
-                            keyboardType: TextInputType.multiline,
-                            decoration: const InputDecoration(
-                              border: InputBorder.none,
-                              isCollapsed: true,
-                              hintText: 'Type something...',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 800),
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 24,
+                  ),
+                  itemCount: _blocks.length,
+                  itemBuilder: (context, index) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildBlock(index),
+                          _buildAddButton(index),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),
-        ),
         ],
       ),
     );

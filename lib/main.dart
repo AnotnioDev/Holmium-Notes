@@ -66,7 +66,7 @@ class _HolmiumHomeState extends State<HolmiumHome> {
 
   bool _fabExpanded = false;
   bool _editMode = false;
-  bool _sidebarOpen = true;
+  bool _sidebarOpen = false;
 
   final Set<String> _selectedIds = {};
 

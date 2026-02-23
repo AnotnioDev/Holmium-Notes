@@ -770,13 +770,24 @@ Widget _buildNoteTile(Note note) {
           _toggleSelected(note.id);
           return;
         }
-
         if (note.isFolder) {
           setState(() {
             _currentFolderId = note.id;
           });
         } else {
-          _openNoteEditor(note);
+          Navigator.of(context)
+              .push(
+                MaterialPageRoute(
+                  builder: (_) => NoteEditorPage(
+                    note: note,
+                    storage: _storage,
+                  ),
+                ),
+              )
+              .then((_) {
+                // refresh metadata after editing
+                _loadNotes();
+              });
         }
       },
       child: Stack(

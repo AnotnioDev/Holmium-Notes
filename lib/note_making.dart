@@ -168,46 +168,4 @@ class NoteStorage {
       await dir.delete(recursive: true);
     }
   }
-  // ----------------------------
-  // Content loading & saving
-  // ----------------------------
-
-  Future<Map<String, dynamic>> loadContent(String id) async {
-    final dir = await getNoteDir(id);
-    final contentFile = File('${dir.path}/content.json');
-
-    if (!await contentFile.exists()) {
-      final empty = <String, dynamic>{'body': ''};
-      await contentFile.writeAsString(jsonEncode(empty));
-      return empty;
-    }
-
-    final text = await contentFile.readAsString();
-    final data = jsonDecode(text);
-
-    if (data is Map<String, dynamic>) {
-      data['body'] ??= '';
-      return data;
-    }
-
-    return <String, dynamic>{'body': ''};
-  }
-
-  Future<void> saveContent(String id, Map<String, dynamic> content) async {
-    final dir = await getNoteDir(id);
-
-    final contentFile = File('${dir.path}/content.json');
-    await contentFile.writeAsString(jsonEncode(content));
-
-    // metadata.modifiedAt as you already do
-    final metadataFile = File('${dir.path}/metadata.json');
-    if (await metadataFile.exists()) {
-      final text = await metadataFile.readAsString();
-      final data = jsonDecode(text);
-      if (data is Map<String, dynamic>) {
-        data['modifiedAt'] = DateTime.now().millisecondsSinceEpoch;
-        await metadataFile.writeAsString(jsonEncode(data));
-      }
-    }
-  }
 }

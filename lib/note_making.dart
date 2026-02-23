@@ -61,7 +61,32 @@ class NoteStorage {
       await assetsDir.create();
     }
   }
+  Future<Map<String, dynamic>> loadContent(String id) async {
+    final dir = await getNoteDir(id);
+    final file = File('${dir.path}/content.json');
 
+    if (!await file.exists()) {
+      return <String, dynamic>{};
+    }
+
+    try {
+      final text = await file.readAsString();
+      final data = jsonDecode(text);
+      if (data is Map<String, dynamic>) {
+        return data;
+      }
+      return <String, dynamic>{};
+    } catch (_) {
+      // If the file is garbage for some reason, don't crash the app.
+      return <String, dynamic>{};
+    }
+  }
+
+  Future<void> saveContent(String id, Map<String, dynamic> content) async {
+    final dir = await getNoteDir(id);
+    final file = File('${dir.path}/content.json');
+    await file.writeAsString(jsonEncode(content));
+  }
   // Goes through all files and adds file specific metadata to a list
   Future<List<Map<String, dynamic>>> listAllMetadata() async {
     final root = await getNotesRootDir();

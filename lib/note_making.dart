@@ -16,13 +16,13 @@ class NoteStorage {
     return notesRoot;
   }
 
+  /// Finds the note's directory using id
+  /// Creates a new directory if one was not there
   Future<Directory> getNoteDir(String id) async {
     final root = await getNotesRootDir();
     final dir = Directory('${root.path}/$id');
 
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
+    await dir.create(recursive: true);
 
     return dir;
   }
@@ -46,7 +46,7 @@ class NoteStorage {
     'modifiedAt': now,
   };
 
-
+    // Write metadata map to metadata file.
     final metadataFile = File('${noteDir.path}/metadata.json');
     await metadataFile.writeAsString(jsonEncode(metadata));
 
@@ -62,6 +62,7 @@ class NoteStorage {
     }
   }
 
+  // Goes through all files and adds file specific metadata to a list
   Future<List<Map<String, dynamic>>> listAllMetadata() async {
     final root = await getNotesRootDir();
     final result = <Map<String, dynamic>>[];
@@ -86,7 +87,7 @@ class NoteStorage {
 }) async {
   final dir = await getNoteDir(id);
   final metadataFile = File('${dir.path}/metadata.json');
-  if (!await metadataFile.exists()) return;
+  if (!await metadataFile.exists()) return; // Checking the file being moved exists
 
   final text = await metadataFile.readAsString();
   final data = jsonDecode(text) as Map<String, dynamic>;

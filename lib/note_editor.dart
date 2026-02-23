@@ -20,11 +20,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
   bool _loading = true;
   bool _saving = false;
 
-  // Each block: { 'id': String, 'type': 'paragraph' | 'image' | 'link', 'text': String, ... }
-  List<Map<String, dynamic>> _blocks = [];
-
-  // A controller per block for quick editing.
-  final Map<String, TextEditingController> _controllers = {};
+  final TextEditingController _controller = TextEditingController();
 
   @override
   void initState() {
@@ -34,9 +30,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
 
   @override
   void dispose() {
-    for (final c in _controllers.values) {
-      c.dispose();
-    }
+    _controller.dispose();
     super.dispose();
   }
 
@@ -47,28 +41,24 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
   Future<void> _loadContent() async {
     final content = await widget.storage.loadContent(widget.note.id);
 
-    final rawBlocks = (content['blocks'] as List?) ?? [];
+    // We now treat content.json as:
+    // { "body": "...", ... }
+    // If "body" doesn't exist but "blocks" does (old format), flatten it.
+    String body = '';
 
-    _blocks = rawBlocks
-        .whereType<Map>() // safety
-        .map<Map<String, dynamic>>((b) => {
-              'id': b['id']?.toString() ??
-                  DateTime.now().millisecondsSinceEpoch.toString(),
-              'type': b['type']?.toString() ?? 'paragraph',
-              'text': b['text']?.toString() ?? '',
-            })
-        .toList();
-
-    if (_blocks.isEmpty) {
-      _blocks.add(_newParagraphBlock());
+    if (content['body'] is String) {
+      body = content['body'] as String;
+    } else if (content['blocks'] is List) {
+      // Legacy: flatten paragraph blocks into plain text.
+      final blocks = content['blocks'] as List;
+      final paragraphs = blocks
+          .whereType<Map>()
+          .map((b) => b['text']?.toString() ?? '')
+          .toList();
+      body = paragraphs.join('\n\n');
     }
 
-    for (final block in _blocks) {
-      final id = block['id'] as String;
-      _controllers[id] = TextEditingController(
-        text: block['text'] as String,
-      );
-    }
+    _controller.text = body;
 
     if (mounted) {
       setState(() {
@@ -77,26 +67,11 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     }
   }
 
-  Map<String, dynamic> _newParagraphBlock() {
-    return {
-      'id': DateTime.now().microsecondsSinceEpoch.toString(),
-      'type': 'paragraph',
-      'text': '',
-    };
-  }
-
   Future<void> _saveContent() async {
     setState(() => _saving = true);
 
-    // Sync controllers back into the blocks list
-    for (final block in _blocks) {
-      final id = block['id'] as String;
-      final controller = _controllers[id];
-      block['text'] = controller?.text ?? '';
-    }
-
     final content = <String, dynamic>{
-      'blocks': _blocks,
+      'body': _controller.text,
     };
 
     await widget.storage.saveContent(widget.note.id, content);
@@ -110,217 +85,67 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
   }
 
   // ----------------------------
-  // Block operations
+  // Editing helpers
   // ----------------------------
 
-  void _insertParagraphBelow(int index) {
-    final newBlock = _newParagraphBlock();
+  void _insertAtSelection(String snippet, {int caretOffsetFromEnd = 0}) {
+    final text = _controller.text;
+    final selection = _controller.selection;
 
-    setState(() {
-      _blocks.insert(index + 1, newBlock);
-      _controllers[newBlock['id'] as String] =
-          TextEditingController(text: '');
-    });
+    // Basic sanity
+    final int baseIndex =
+        (selection.start >= 0 && selection.start <= text.length)
+            ? selection.start
+            : text.length;
+
+    final newText =
+        text.replaceRange(baseIndex, baseIndex, snippet);
+
+    final newCaretPos =
+        baseIndex + snippet.length + caretOffsetFromEnd;
+
+    _controller.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(
+        offset: newCaretPos.clamp(0, newText.length),
+      ),
+    );
   }
 
-  void _deleteBlock(int index) {
-    if (_blocks.length == 1) {
-      // Never delete the last block; just clear it.
-      final id = _blocks.first['id'] as String;
-      _controllers[id]?.text = '';
-      return;
-    }
+  void _showContextMenu(Offset globalPosition) {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
 
-    final removed = _blocks.removeAt(index);
-    final id = removed['id'] as String;
-    final controller = _controllers.remove(id);
-    controller?.dispose();
-
-    setState(() {});
-  }
-
-  void _changeBlockType(int index, String newType) {
-    setState(() {
-      _blocks[index]['type'] = newType;
-      // For now, type change doesn't alter data,
-      // but later you can add extra fields for image, link, etc.
-    });
-  }
-
-  // ----------------------------
-  // Block menus
-  // ----------------------------
-
-  void _showBlockTypeMenu(int index) {
-    showModalBottomSheet(
+    showMenu(
       context: context,
-      showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.text_fields),
-                title: const Text('Paragraph'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _changeBlockType(index, 'paragraph');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.image),
-                title: const Text('Image'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _changeBlockType(index, 'image');
-                  // Later: prompt for image selection and store path in block.
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.link),
-                title: const Text('Embedded link'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _changeBlockType(index, 'link');
-                  // Later: maybe show a dialog for the URL.
-                },
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.delete),
-                title: const Text('Delete block'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _deleteBlock(index);
-                },
-              ),
-              const SizedBox(height: 4),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // ----------------------------
-  // Block widgets
-  // ----------------------------
-
-  Widget _buildBlock(int index) {
-    final block = _blocks[index];
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Left gutter – three dots
-        IconButton(
-          icon: const Icon(Icons.more_horiz, size: 18),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-          onPressed: () => _showBlockTypeMenu(index),
-        ),
-        const SizedBox(width: 8),
-
-        // Content
-        Expanded(
-          child: _buildBlockContent(index, block),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAddButton(int index) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 40, top: 4),
-      child: InkWell(
-        onTap: () => _insertParagraphBelow(index),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.add, size: 18),
-            const SizedBox(width: 6),
-            Text(
-              'Add block',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+        Offset.zero & overlay.size,
       ),
-    );
-  }
-
-  Widget _buildBlockContent(int index, Map<String, dynamic> block) {
-    final type = block['type'] as String? ?? 'paragraph';
-
-    switch (type) {
-      case 'image':
-        return _buildImageBlock(index, block);
-      case 'link':
-        return _buildLinkBlock(index, block);
-      case 'paragraph':
-      default:
-        return _buildParagraphBlock(index, block);
-    }
-  }
-
-  Widget _buildParagraphBlock(int index, Map<String, dynamic> block) {
-    final id = block['id'] as String;
-    final controller = _controllers[id]!;
-
-    // NOTE: Right now Enter and Shift+Enter both just insert newlines.
-    // To split blocks on Enter and use Shift+Enter for newline,
-    // you'd intercept key events and split controller.text at the caret.
-    return TextField(
-      controller: controller,
-      maxLines: null,
-      keyboardType: TextInputType.multiline,
-      decoration: const InputDecoration(
-        border: InputBorder.none,
-        isCollapsed: true,
-        hintText: 'Type something...',
-      ),
-    );
-  }
-
-  Widget _buildImageBlock(int index, Map<String, dynamic> block) {
-    // Placeholder image block until you wire actual assets.
-    return Container(
-      height: 160,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        'Image block (type: image)',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-    );
-  }
-
-  Widget _buildLinkBlock(int index, Map<String, dynamic> block) {
-    final id = block['id'] as String;
-    final controller = _controllers[id]!;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Link',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-              ),
+      items: [
+        PopupMenuItem(
+          child: const Text('Insert link markdown'),
+          onTap: () {
+            // Need to schedule after menu closes
+            Future.microtask(() {
+              _insertAtSelection(
+                '[link text](https://example.com)',
+                // Move caret back inside link text
+                caretOffsetFromEnd: -('](https://example.com)'.length),
+              );
+            });
+          },
         ),
-        const SizedBox(height: 4),
-        TextField(
-          controller: controller,
-          maxLines: 1,
-          decoration: const InputDecoration(
-            isDense: true,
-            border: UnderlineInputBorder(),
-            hintText: 'Paste or type a URL...',
-          ),
+        PopupMenuItem(
+          child: const Text('Insert image markdown'),
+          onTap: () {
+            Future.microtask(() {
+              _insertAtSelection(
+                '![alt text](path/to/image.png)',
+                // Move caret back inside alt text
+                caretOffsetFromEnd: -'(path/to/image.png)'.length,
+              );
+            });
+          },
         ),
       ],
     );
@@ -370,7 +195,8 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
       ),
       body: Column(
         children: [
-          // Formatting bar placeholder (for future bold/size/colour etc.)
+          // You can still have a formatting toolbar here if you later
+          // want to apply markdown shortcuts or wrap selections.
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
@@ -384,27 +210,36 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             child: Row(
               children: [
                 Text(
-                  'Formatting',
+                  'Plain document (markdown-friendly)',
                   style: Theme.of(context).textTheme.labelMedium,
                 ),
-                const SizedBox(width: 12),
-                IconButton(
-                  tooltip: 'Bold (todo)',
-                  icon: const Icon(Icons.format_bold),
-                  onPressed: null, // wire up later
-                ),
-                IconButton(
-                  tooltip: 'Italic (todo)',
-                  icon: const Icon(Icons.format_italic),
-                  onPressed: null,
-                ),
-                IconButton(
-                  tooltip: 'Text size (todo)',
-                  icon: const Icon(Icons.format_size),
-                  onPressed: null,
-                ),
                 const Spacer(),
-                // You could add per-document options here later.
+                IconButton(
+                  tooltip: 'Bold (wrap selection with **)',
+                  icon: const Icon(Icons.format_bold),
+                  onPressed: () {
+                    // Simple example of selection-based markdown
+                    final selection = _controller.selection;
+                    if (!selection.isValid || selection.isCollapsed) return;
+
+                    final text = _controller.text;
+                    final start = selection.start;
+                    final end = selection.end;
+
+                    final selected = text.substring(start, end);
+                    final replacement = '**$selected**';
+
+                    final newText = text.replaceRange(start, end, replacement);
+
+                    _controller.value = TextEditingValue(
+                      text: newText,
+                      selection: TextSelection(
+                        baseOffset: start,
+                        extentOffset: start + replacement.length,
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),
@@ -413,24 +248,24 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 800),
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 24,
-                  ),
-                  itemCount: _blocks.length,
-                  itemBuilder: (context, index) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildBlock(index),
-                          _buildAddButton(index),
-                        ],
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onSecondaryTapDown: (details) {
+                      _showContextMenu(details.globalPosition);
+                    },
+                    child: TextField(
+                      controller: _controller,
+                      maxLines: null,
+                      keyboardType: TextInputType.multiline,
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        hintText: 'Start typing your note...',
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
               ),
             ),

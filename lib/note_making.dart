@@ -151,8 +151,7 @@ class NoteStorage {
     final contentFile = File('${dir.path}/content.json');
 
     if (!await contentFile.exists()) {
-      // If somehow missing, create a default empty content structure.
-      final empty = <String, dynamic>{'blocks': []};
+      final empty = <String, dynamic>{'body': ''};
       await contentFile.writeAsString(jsonEncode(empty));
       return empty;
     }
@@ -161,31 +160,24 @@ class NoteStorage {
     final data = jsonDecode(text);
 
     if (data is Map<String, dynamic>) {
-      // Make sure there's at least a 'blocks' list.
-      data['blocks'] ??= [];
-      if (data['blocks'] is! List) {
-        data['blocks'] = [];
-      }
+      data['body'] ??= '';
       return data;
     }
 
-    // Fallback if file is weird
-    return <String, dynamic>{'blocks': []};
+    return <String, dynamic>{'body': ''};
   }
 
   Future<void> saveContent(String id, Map<String, dynamic> content) async {
     final dir = await getNoteDir(id);
 
-    // 1) Save content.json
     final contentFile = File('${dir.path}/content.json');
     await contentFile.writeAsString(jsonEncode(content));
 
-    // 2) Touch metadata.modifiedAt
+    // metadata.modifiedAt as you already do
     final metadataFile = File('${dir.path}/metadata.json');
     if (await metadataFile.exists()) {
       final text = await metadataFile.readAsString();
       final data = jsonDecode(text);
-
       if (data is Map<String, dynamic>) {
         data['modifiedAt'] = DateTime.now().millisecondsSinceEpoch;
         await metadataFile.writeAsString(jsonEncode(data));

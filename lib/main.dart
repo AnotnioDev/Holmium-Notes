@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:holmium_notes/note_making.dart';
+import 'drawn_notes.dart';
 
 void main() {
   runApp(const HolmiumNotes());
@@ -725,7 +726,12 @@ Future<void> _promptColor(Note note) async {
           ),
           onTap: () {
             // later: open the note editor
-            debugPrint('Open note from sidebar: ${note.title}');
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const DrawingPage(),
+              ),
+            );
           },
         ),
       );
@@ -763,7 +769,12 @@ Widget _buildNoteTile(Note note) {
             _currentFolderId = note.id;
           });
         } else {
-          debugPrint("Open note ${note.title}");
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const DrawingPage(),
+            ),
+          );
         }
       },
       child: Stack(
